@@ -13,8 +13,8 @@ import { getFirestore, type Firestore, type Transaction } from 'firebase-admin/f
 import {
   GameError, ONLINE_MS, createRoom, friendRemove, friendRequest, friendRespond, invite, join, leave, matchMaybe, monthKey, profile, queueJoin, queueLeave,
   roomAction, toPublicUser, weekKey, type Ctx, type FriendDoc, type QueueDoc, type Repo, type RoomDoc, type UserDoc,
-} from '../server/logic';
-import { EngineError } from '../src/engine';
+} from '../server/logic.js';
+import { EngineError } from '../src/engine/index.js';
 
 export const COL = { users: 'dhayam_users', rooms: 'dhayam_rooms', games: 'dhayam_games', queue: 'dhayam_queue', invites: 'dhayam_invites' };
 

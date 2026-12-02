@@ -10,10 +10,10 @@
 import { randomInt } from 'node:crypto';
 import {
   EngineError, applyAction, createGame, randomFaces, type Action, type BotLevel, type GameEvent, type GameState, type PlayerInit,
-} from '../src/engine';
-import { BOT_AVATARS, BOT_NAMES, chooseMove, thinkingDelay } from '../src/ai/bot';
-import { DEFAULT_ROOM_SETTINGS, EMOJIS, QUICK_CHAT, levelForXp, type PublicUser, type ResultSummary, type RoomSettings } from '../src/net/protocol';
-import { BOT_ELO, eloChanges } from './rating';
+} from '../src/engine/index.js';
+import { BOT_AVATARS, BOT_NAMES, chooseMove, thinkingDelay } from '../src/ai/bot.js';
+import { DEFAULT_ROOM_SETTINGS, EMOJIS, QUICK_CHAT, levelForXp, type PublicUser, type ResultSummary, type RoomSettings } from '../src/net/protocol.js';
+import { BOT_ELO, eloChanges } from './rating.js';
 
 // ───────────────────────── documents ─────────────────────────
 

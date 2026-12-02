@@ -12,7 +12,7 @@
 import {
   FINISH_STEP, OUTER_LEN, applyAction, cellOf, isSafe, key, legalMoves, targetStep, throwDistribution,
   type BotLevel, type GameState, type Move, type TokenState,
-} from '../engine';
+} from '../engine/index.js';
 
 export const BOT_LEVELS: { level: BotLevel; label: string; blurb: string }[] = [
   { level: 'beginner', label: 'Beginner', blurb: 'Plays any legal move' },

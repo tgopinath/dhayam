@@ -1,5 +1,5 @@
 /** Multi-player Elo: every pair of players is a mini-match decided by finishing order. */
-import type { BotLevel } from '../src/engine';
+import type { BotLevel } from '../src/engine/index.js';
 
 export const BOT_ELO: Record<BotLevel, number> = { beginner: 800, easy: 1000, medium: 1200, hard: 1400, expert: 1600 };
 

@@ -1,4 +1,4 @@
-import type { RulesConfig } from './rules';
+import type { RulesConfig } from './rules.js';
 
 export type PlayerKind = 'human' | 'bot';
 export type BotLevel = 'beginner' | 'easy' | 'medium' | 'hard' | 'expert';

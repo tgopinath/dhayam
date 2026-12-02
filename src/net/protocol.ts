@@ -1,5 +1,5 @@
 /** Wire protocol shared by the web client and the game server. */
-import type { BotLevel, GameEvent, GameState, Move, RulesConfig } from '../engine';
+import type { BotLevel, GameEvent, GameState, Move, RulesConfig } from '../engine/index.js';
 
 export interface PublicUser {
   id: string;
