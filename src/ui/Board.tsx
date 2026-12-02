@@ -1,0 +1,334 @@
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { CENTER, FINISH_STEP, N, OUTER_LEN, PATHS, cellOf, isSafe, ringOf, targetStep, type Cell, type GameEvent, type GameState, type Move } from '../engine';
+import { THEMES, type BoardTheme, type TokenStyle } from './store';
+import { sfx } from './sound';
+
+const S = 100; // cell size in SVG units
+const M = 92; // margin around the grid for the yards
+export const BOARD_VIEW = { x: -M, y: -M, size: N * S + 2 * M };
+
+const centerOf = ([r, c]: Cell) => ({ x: c * S + S / 2, y: r * S + S / 2 });
+
+function yardPos(side: number, i: number, count: number) {
+  const spread = 56;
+  const off = (i - (count - 1) / 2) * spread;
+  const mid = (N * S) / 2;
+  const out = N * S + M / 2 - 4;
+  switch (side) {
+    case 0: return { x: mid + off, y: out };
+    case 1: return { x: out, y: mid - off };
+    case 2: return { x: mid - off, y: -M / 2 + 4 };
+    default: return { x: -M / 2 + 4, y: mid + off };
+  }
+}
+
+const STACK_OFFSETS = [
+  [[0, 0]],
+  [[-17, -10], [17, 10]],
+  [[-18, -14], [18, -14], [0, 16]],
+  [[-18, -18], [18, -18], [-18, 18], [18, 18]],
+];
+
+interface Props {
+  state: GameState;
+  legal: Move[];
+  canAct: boolean;
+  selected: string | null;
+  onSelect: (id: string | null) => void;
+  onMove: (m: Move) => void;
+  theme: BoardTheme;
+  tokenStyle: TokenStyle;
+  speed: number;
+  reducedMotion: boolean;
+  events: GameEvent[];
+  rotateSide: number;
+  showRoute: boolean;
+}
+
+/** Displayed steps lag behind the real state so tokens hop square-by-square. */
+function useAnimatedSteps(state: GameState, speed: number, reduced: boolean) {
+  const [shown, setShown] = useState<Record<string, number>>(() => Object.fromEntries(state.tokens.map((t) => [t.id, t.step])));
+  const target = useMemo(() => Object.fromEntries(state.tokens.map((t) => [t.id, t.step])), [state.tokens]);
+  const ref = useRef(shown);
+  ref.current = shown;
+  useEffect(() => {
+    if (reduced) return setShown(target);
+    let alive = true;
+    const tick = () => {
+      if (!alive) return;
+      const cur = { ...ref.current };
+      let moving = false;
+      let changed = false;
+      for (const id of Object.keys(target)) {
+        const want = target[id];
+        const have = cur[id] ?? want;
+        if (have === want || want < 0 || have < 0 || want === FINISH_STEP && have === FINISH_STEP) continue;
+        // forward one square (wrapping round the outer ring for the "keep circling" rule)
+        moving = true;
+        changed = true;
+        cur[id] = have === OUTER_LEN - 1 && want < have ? 0 : have + 1;
+      }
+      for (const id of Object.keys(target)) {
+        const want = target[id];
+        const have = cur[id] ?? want;
+        if (have === want) continue;
+        if (want < 0 && moving) continue; // captured tokens leave once the cutter lands
+        if (want < 0 || have < 0) {
+          cur[id] = want;
+          changed = true;
+        }
+      }
+      if (changed) {
+        ref.current = cur;
+        setShown(cur);
+        if (moving) sfx.step();
+        timer = setTimeout(tick, 150 / speed);
+      }
+    };
+    let timer = setTimeout(tick, 30);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [target, speed, reduced]);
+  return shown;
+}
+
+function Token({ color, style, x, y, glow, selected, dim, label }: { color: string; style: TokenStyle; x: number; y: number; glow: boolean; selected: boolean; dim: boolean; label?: string }) {
+  const r = 22;
+  return (
+    <g className={`token ${glow ? 'glow' : ''} ${selected ? 'sel' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, opacity: dim ? 0.55 : 1 }}>
+      {glow && <circle r={r + 9} className="token-halo" stroke={color} />}
+      <ellipse cx={2} cy={6} rx={r} ry={r * 0.7} fill="rgba(0,0,0,.28)" />
+      {style === 'shell' ? (
+        <g>
+          <ellipse rx={r} ry={r * 0.78} fill={color} stroke="#2b120b" strokeWidth={2} />
+          <ellipse rx={r * 0.7} ry={r * 0.5} fill="#fbf1dc" opacity={0.92} />
+          <path d={`M ${-r * 0.55} 0 Q 0 ${-4} ${r * 0.55} 0`} stroke="#5b3a1c" strokeWidth={2.4} fill="none" />
+          {[-8, 0, 8].map((dx) => <line key={dx} x1={dx} y1={-3} x2={dx} y2={3} stroke="#5b3a1c" strokeWidth={1.4} />)}
+        </g>
+      ) : style === 'lotus' ? (
+        <g>
+          {[0, 60, 120, 180, 240, 300].map((a) => (
+            <ellipse key={a} rx={9} ry={r * 0.95} fill={color} stroke="#2b120b" strokeWidth={1.2} transform={`rotate(${a}) translate(0 ${-r * 0.35})`} />
+          ))}
+          <circle r={8} fill="#f6c343" stroke="#2b120b" strokeWidth={1.5} />
+        </g>
+      ) : style === 'brass' ? (
+        <g>
+          <circle r={r} fill="url(#brass)" stroke="#5e3b19" strokeWidth={2} />
+          <circle r={r * 0.62} fill={color} stroke="#2b120b" strokeWidth={1.5} />
+          <circle r={r * 0.22} fill="url(#brass)" />
+        </g>
+      ) : (
+        <g>
+          <circle r={r} fill={color} stroke="#2b120b" strokeWidth={2.2} />
+          <circle r={r * 0.68} fill="none" stroke="rgba(255,255,255,.55)" strokeWidth={2} />
+          <circle r={r * 0.3} fill="rgba(255,255,255,.25)" />
+          <ellipse cx={-7} cy={-9} rx={6} ry={4} fill="rgba(255,255,255,.55)" />
+        </g>
+      )}
+      {selected && <circle r={r + 4} fill="none" stroke="#fff8e6" strokeWidth={3} strokeDasharray="6 5" className="spin" />}
+      {label && <text y={5} textAnchor="middle" className="token-label">{label}</text>}
+    </g>
+  );
+}
+
+function SafeMark({ x, y, color }: { x: number; y: number; color: string }) {
+  const k = 30;
+  return (
+    <g transform={`translate(${x} ${y})`} stroke={color} strokeWidth={3.5} strokeLinecap="round" opacity={0.85}>
+      <line x1={-k} y1={-k} x2={k} y2={k} />
+      <line x1={k} y1={-k} x2={-k} y2={k} />
+      {[[-k, -k], [k, -k], [-k, k], [k, k]].map(([a, b], i) => <circle key={i} cx={a} cy={b} r={3.2} fill={color} stroke="none" />)}
+    </g>
+  );
+}
+
+export const Board = memo(function Board(p: Props) {
+  const t = THEMES[p.theme];
+  const { state } = p;
+  const shown = useAnimatedSteps(state, p.speed, p.reducedMotion);
+  const turnSeat = state.turn.seat;
+  const turnSide = state.players[turnSeat].side;
+  const sideColor = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const pl of state.players) m.set(pl.side, pl.color);
+    return m;
+  }, [state.players]);
+
+  // capture bursts
+  const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([]);
+  useEffect(() => {
+    const cap = p.events.find((e) => e.kind === 'capture') as Extract<GameEvent, { kind: 'capture' }> | undefined;
+    if (!cap) return;
+    const tok = state.tokens.find((x) => x.id === cap.tokenId);
+    if (!tok || tok.step < 0) return;
+    const c = centerOf(cellOf(state.players[tok.seat].side, tok.step));
+    const id = Date.now();
+    const delay = p.reducedMotion ? 0 : 150 * Math.max(1, (cap as any).steps ?? 3) / p.speed;
+    const t1 = setTimeout(() => setBursts((b) => [...b, { id, ...c }]), delay);
+    const t2 = setTimeout(() => setBursts((b) => b.filter((x) => x.id !== id)), delay + 900);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [p.events]);
+
+  // positions
+  const movable = new Set<string>();
+  const yardEnterable = new Set<number>();
+  if (p.canAct) for (const m of p.legal) {
+    if (m.enter) yardEnterable.add(Number(m.tokenId.split('-')[0]));
+    else movable.add(m.tokenId);
+  }
+  const selTok = p.selected ? state.tokens.find((x) => x.id === p.selected) : null;
+  const targets = selTok
+    ? p.legal.filter((m) => (selTok.step < 0 ? m.enter && Number(m.tokenId.split('-')[0]) === selTok.seat : m.tokenId === selTok.id))
+    : [];
+
+  const groups = new Map<string, string[]>();
+  const placed: { id: string; seat: number; x: number; y: number; step: number }[] = [];
+  for (const tok of state.tokens) {
+    const step = shown[tok.id] ?? tok.step;
+    const side = state.players[tok.seat].side;
+    if (step < 0) {
+      const yard = state.tokens.filter((x) => x.seat === tok.seat && (shown[x.id] ?? x.step) < 0);
+      const pos = yardPos(side, yard.indexOf(tok), yard.length);
+      placed.push({ id: tok.id, seat: tok.seat, step, ...pos });
+      continue;
+    }
+    const cell = step === FINISH_STEP ? CENTER : cellOf(side, step);
+    const k = `${cell[0]},${cell[1]}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(tok.id);
+    placed.push({ id: tok.id, seat: tok.seat, step, ...centerOf(cell) });
+  }
+  for (const pl of placed) {
+    if (pl.step < 0) continue;
+    const cell = pl.step === FINISH_STEP ? CENTER : cellOf(state.players[pl.seat].side, pl.step);
+    const g = groups.get(`${cell[0]},${cell[1]}`)!;
+    const offs = STACK_OFFSETS[Math.min(4, g.length) - 1];
+    const i = g.indexOf(pl.id);
+    if (pl.step === FINISH_STEP) {
+      const ang = (i / Math.max(1, g.length)) * Math.PI * 2;
+      const rr = g.length > 1 ? 26 : 0;
+      pl.x += Math.cos(ang) * rr;
+      pl.y += Math.sin(ang) * rr;
+    } else if (i < offs.length) {
+      pl.x += offs[i][0];
+      pl.y += offs[i][1];
+    }
+  }
+  // draw selected on top
+  placed.sort((a, b) => (a.id === p.selected ? 1 : b.id === p.selected ? -1 : 0));
+
+  const route = selTok && selTok.step >= 0 && p.showRoute && targets.length
+    ? (() => {
+        const side = state.players[selTok.seat].side;
+        const maxV = Math.max(...targets.map((m) => m.value));
+        const steps = [selTok.step];
+        for (let v = 1; v <= maxV; v++) {
+          const s2 = targetStep(state, selTok, v);
+          if (s2 !== null) steps.push(s2);
+        }
+        return steps.map((st) => centerOf(st === FINISH_STEP ? CENTER : cellOf(side, st)));
+      })()
+    : null;
+
+  const rot = p.rotateSide * 90;
+  const tap = (id: string, seat: number, step: number) => {
+    if (!p.canAct) return;
+    const can = step < 0 ? yardEnterable.has(seat) : movable.has(id);
+    if (!can) return p.onSelect(null);
+    const opts = p.legal.filter((m) => (step < 0 ? m.enter && Number(m.tokenId.split('-')[0]) === seat : m.tokenId === id));
+    const distinct = new Set(opts.map((m) => m.to));
+    if (opts.length >= 1 && distinct.size === 1 && new Set(opts.map((m) => m.value)).size === 1) return p.onMove({ ...opts[0], tokenId: id });
+    p.onSelect(id === p.selected ? null : id);
+  };
+
+  return (
+    <svg className="board" viewBox={`${BOARD_VIEW.x} ${BOARD_VIEW.y} ${BOARD_VIEW.size} ${BOARD_VIEW.size}`} role="img" aria-label="Dhayam 7 by 7 board">
+      <defs>
+        <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor={t.frame} />
+          <stop offset="1" stopColor={t.frame2} />
+        </linearGradient>
+        <radialGradient id="brass" cx="35%" cy="30%" r="80%">
+          <stop offset="0" stopColor="#fff1b8" />
+          <stop offset=".45" stopColor="#d9a520" />
+          <stop offset="1" stopColor="#7a5410" />
+        </radialGradient>
+        <pattern id="grain" width="28" height="28" patternUnits="userSpaceOnUse">
+          <path d="M0 14 Q 7 10 14 14 T 28 14" stroke="rgba(255,255,255,.05)" fill="none" />
+        </pattern>
+      </defs>
+      <g transform={`rotate(${rot} ${(N * S) / 2} ${(N * S) / 2})`}>
+        <rect x={-M + 6} y={-M + 6} width={N * S + 2 * M - 12} height={N * S + 2 * M - 12} rx={36} fill="url(#wood)" />
+        <rect x={-M + 6} y={-M + 6} width={N * S + 2 * M - 12} height={N * S + 2 * M - 12} rx={36} fill="url(#grain)" />
+        {/* yard trays */}
+        {[0, 1, 2, 3].map((side) => {
+          const color = sideColor.get(side);
+          if (!color) return null;
+          const horiz = side % 2 === 0;
+          const c = yardPos(side, 0, 1);
+          return <rect key={side} x={c.x - (horiz ? 130 : 34)} y={c.y - (horiz ? 34 : 130)} width={horiz ? 260 : 68} height={horiz ? 68 : 260} rx={34} fill="rgba(0,0,0,.25)" stroke={color} strokeWidth={side === turnSide ? 4 : 1.5} className={side === turnSide ? 'tray-active' : ''} />;
+        })}
+        <rect x={-6} y={-6} width={N * S + 12} height={N * S + 12} rx={10} fill={t.line} />
+        {Array.from({ length: N * N }, (_, i) => {
+          const r = Math.floor(i / N), c = i % N;
+          const ring = ringOf([r, c]);
+          const homeSide = [0, 1, 2, 3].find((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
+          const fill = homeSide !== undefined && sideColor.get(homeSide) ? sideColor.get(homeSide)! : ring === 0 ? ((r + c) % 2 ? t.cell : t.cell2) : ring === 3 ? t.inner : ring === 1 ? t.cell2 : t.inner;
+          return <rect key={i} x={c * S + 2} y={r * S + 2} width={S - 4} height={S - 4} rx={8} fill={fill} opacity={homeSide !== undefined ? 0.88 : 1} />;
+        })}
+        {/* inner rings border */}
+        <rect x={S - 2} y={S - 2} width={5 * S + 4} height={5 * S + 4} fill="none" stroke={t.line} strokeWidth={5} rx={6} opacity={0.7} />
+        <rect x={2 * S - 2} y={2 * S - 2} width={3 * S + 4} height={3 * S + 4} fill="none" stroke={t.line} strokeWidth={4} rx={6} opacity={0.6} />
+        {state.rules.safeSquares.map(([r, c], i) => {
+          const pt = centerOf([r, c]);
+          const isHome = [0, 1, 2, 3].some((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
+          return <SafeMark key={i} x={pt.x} y={pt.y} color={isHome ? '#fff8e6' : t.mark} />;
+        })}
+        {/* centre — the goal */}
+        <g transform={`translate(${centerOf(CENTER).x} ${centerOf(CENTER).y})`}>
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+            <ellipse key={a} rx={9} ry={36} fill={t.mark} opacity={0.22} transform={`rotate(${a}) translate(0 -18)`} />
+          ))}
+          <circle r={13} fill={t.mark} opacity={0.5} />
+        </g>
+        {route && <polyline points={route.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#fff8e6" strokeWidth={5} strokeDasharray="2 12" strokeLinecap="round" opacity={0.8} />}
+        {targets.map((m) => {
+          const side = state.players[selTok!.seat].side;
+          const pt = centerOf(m.to === FINISH_STEP ? CENTER : cellOf(side, m.to));
+          return (
+            <g key={`${m.value}-${m.to}`} className="target" onClick={() => p.onMove({ ...m, tokenId: selTok!.id })} transform={`translate(${pt.x} ${pt.y})`} style={{ cursor: 'pointer' }}>
+              <circle r={36} fill={m.capture.length ? 'rgba(192,57,43,.35)' : 'rgba(255,248,230,.4)'} stroke={m.capture.length ? '#c0392b' : '#fff8e6'} strokeWidth={3} className="pulse" />
+              <text y={9} textAnchor="middle" className="target-label">{m.value}</text>
+            </g>
+          );
+        })}
+        {bursts.map((b) => (
+          <g key={b.id} transform={`translate(${b.x} ${b.y})`} className="burst">
+            <circle r={20} fill="none" stroke="#ffcf4a" strokeWidth={6} />
+            {[0, 60, 120, 180, 240, 300].map((a) => <line key={a} x1={0} y1={-26} x2={0} y2={-44} stroke="#c0392b" strokeWidth={5} strokeLinecap="round" transform={`rotate(${a})`} />)}
+          </g>
+        ))}
+        {placed.map((pl) => {
+          const pc = state.players[pl.seat];
+          const can = p.canAct && (pl.step < 0 ? yardEnterable.has(pl.seat) : movable.has(pl.id));
+          return (
+            <g key={pl.id} onClick={() => tap(pl.id, pl.seat, pl.step)} style={{ cursor: can ? 'pointer' : 'default' }} role="button" aria-label={`${pc.name} token ${pl.step < 0 ? 'in yard' : pl.step === FINISH_STEP ? 'home' : `on square ${pl.step + 1}`}`}>
+              <circle cx={pl.x} cy={pl.y} r={34} fill="transparent" />
+              <Token color={pc.color} style={p.tokenStyle} x={pl.x} y={pl.y} glow={can} selected={p.selected === pl.id} dim={pl.step === FINISH_STEP} />
+            </g>
+          );
+        })}
+      </g>
+    </svg>
+  );
+});
+
+export function isSafeCell(state: GameState, cell: Cell) {
+  return isSafe(state.rules, cell);
+}

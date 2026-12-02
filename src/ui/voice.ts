@@ -1,0 +1,179 @@
+/**
+ * Voice chat: a WebRTC audio mesh between the people in a room (up to 4), signalled through the
+ * game server. Audio flows peer-to-peer; the server only relays offers/answers/ICE candidates.
+ */
+import { net } from './net';
+
+type Peer = { pc: RTCPeerConnection; audio: HTMLAudioElement; level: number };
+
+class Voice {
+  active = false;
+  muted = false;
+  error: string | null = null;
+  peers = new Map<string, Peer>();
+  levels = new Map<string, number>(); // userId → 0..1 speaking level (self included)
+  private stream: MediaStream | null = null;
+  private ice: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+  private listeners = new Set<() => void>();
+  private off: (() => void) | null = null;
+  private meter: ReturnType<typeof setInterval> | null = null;
+  private analysers = new Map<string, AnalyserNode>();
+  private actx: AudioContext | null = null;
+
+  onChange(l: () => void) {
+    this.listeners.add(l);
+    return () => void this.listeners.delete(l);
+  }
+  private emit() {
+    for (const l of this.listeners) l();
+  }
+
+  async join() {
+    if (this.active) return;
+    this.error = null;
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch {
+      this.error = 'Microphone access was blocked. Allow it in your browser or phone settings.';
+      this.emit();
+      return;
+    }
+    try {
+      const raw = import.meta.env.VITE_ICE_SERVERS as string | undefined;
+      if (raw) this.ice = JSON.parse(raw);
+    } catch {
+      /* keep default STUN */
+    }
+    this.active = true;
+    this.actx = new AudioContext();
+    this.watch('me', this.stream);
+    this.off = net.on((m) => {
+      if (m.t === 'room') this.sync();
+      if (m.t === 'rtc') void this.signal(m.from, m.data as any);
+      if (m.t === 'room.left') this.leave();
+    });
+    net.send({ t: 'voice.join' });
+    this.meter = setInterval(() => this.measure(), 120);
+    this.emit();
+  }
+
+  leave() {
+    if (!this.active) return;
+    this.active = false;
+    net.send({ t: 'voice.leave' });
+    this.off?.();
+    if (this.meter) clearInterval(this.meter);
+    for (const [, p] of this.peers) {
+      p.pc.close();
+      p.audio.srcObject = null;
+    }
+    this.peers.clear();
+    this.analysers.clear();
+    this.levels.clear();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    void this.actx?.close();
+    this.actx = null;
+    this.emit();
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.stream?.getAudioTracks().forEach((t) => (t.enabled = !this.muted));
+    this.emit();
+  }
+
+  /** Connect to every other voice member; the lower user id makes the offer (avoids glare). */
+  private sync() {
+    const room = net.room;
+    const me = net.user?.id;
+    if (!room || !me || !this.active) return;
+    for (const id of room.voice) {
+      if (id === me || this.peers.has(id)) continue;
+      const p = this.peer(id);
+      if (me < id) void this.offer(id, p);
+    }
+    for (const id of [...this.peers.keys()]) if (!room.voice.includes(id)) this.drop(id);
+    this.emit();
+  }
+
+  private peer(id: string): Peer {
+    const existing = this.peers.get(id);
+    if (existing) return existing;
+    const pc = new RTCPeerConnection({ iceServers: this.ice });
+    const audio = new Audio();
+    audio.autoplay = true;
+    (audio as any).playsInline = true;
+    this.stream?.getTracks().forEach((t) => pc.addTrack(t, this.stream!));
+    pc.onicecandidate = (e) => e.candidate && net.send({ t: 'rtc', to: id, data: { ice: e.candidate.toJSON() } });
+    pc.ontrack = (e) => {
+      audio.srcObject = e.streams[0];
+      void audio.play().catch(() => undefined);
+      this.watch(id, e.streams[0]);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed') this.drop(id);
+      this.emit();
+    };
+    const p = { pc, audio, level: 0 };
+    this.peers.set(id, p);
+    return p;
+  }
+
+  private drop(id: string) {
+    const p = this.peers.get(id);
+    p?.pc.close();
+    this.peers.delete(id);
+    this.analysers.delete(id);
+    this.levels.delete(id);
+  }
+
+  private async offer(id: string, p: Peer) {
+    const offer = await p.pc.createOffer();
+    await p.pc.setLocalDescription(offer);
+    net.send({ t: 'rtc', to: id, data: { sdp: p.pc.localDescription } });
+  }
+
+  private async signal(from: string, data: { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit }) {
+    if (!this.active) return;
+    const p = this.peer(from);
+    try {
+      if (data.sdp) {
+        await p.pc.setRemoteDescription(data.sdp);
+        if (data.sdp.type === 'offer') {
+          const answer = await p.pc.createAnswer();
+          await p.pc.setLocalDescription(answer);
+          net.send({ t: 'rtc', to: from, data: { sdp: p.pc.localDescription } });
+        }
+      } else if (data.ice) await p.pc.addIceCandidate(data.ice);
+    } catch (e) {
+      console.warn('voice signal', e);
+    }
+  }
+
+  private watch(id: string, stream: MediaStream) {
+    if (!this.actx) return;
+    const src = this.actx.createMediaStreamSource(stream);
+    const an = this.actx.createAnalyser();
+    an.fftSize = 256;
+    src.connect(an);
+    this.analysers.set(id, an);
+  }
+
+  private measure() {
+    const buf = new Uint8Array(128);
+    let changed = false;
+    for (const [id, an] of this.analysers) {
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += ((v - 128) / 128) ** 2;
+      const level = id === 'me' && this.muted ? 0 : Math.min(1, Math.sqrt(sum / buf.length) * 6);
+      const key = id === 'me' ? net.user?.id ?? 'me' : id;
+      if (Math.abs((this.levels.get(key) ?? 0) - level) > 0.05) changed = true;
+      this.levels.set(key, level);
+    }
+    if (changed) this.emit();
+  }
+}
+
+export const voice = new Voice();

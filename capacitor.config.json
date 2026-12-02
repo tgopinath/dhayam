@@ -1,0 +1,7 @@
+{
+  "appId": "com.dhayam.game",
+  "appName": "Dhayam",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#2b0f12" },
+  "ios": { "backgroundColor": "#2b0f12", "contentInset": "always" }
+}

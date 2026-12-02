@@ -1,0 +1,875 @@
+import { useEffect, useState } from 'react';
+import { COLOR_NAMES, DEFAULT_RULES, sidesFor, PLAYER_COLORS, PATHS, OUTER_LEN, RULE_VARIANTS, throwDistribution, type BotLevel, type RulesConfig } from '../engine';
+import { BOT_AVATARS, BOT_LEVELS, BOT_NAMES } from '../ai/bot';
+import { levelForXp, type PublicUser, type RoomSettings, type RoomView } from '../net/protocol';
+import { api } from './api';
+import { call, firebaseConfigured, guestSignIn, providerSignIn, signOutUser } from './firebase';
+
+const PROVIDERS = ((import.meta.env.VITE_SIGNIN_PROVIDERS as string | undefined) ?? 'google').split(',').map((x) => x.trim()).filter((x): x is 'google' | 'apple' => x === 'google' || x === 'apple');
+
+function ProviderButtons({ onUser, onError, name, link }: { onUser: (u: PublicUser) => void; onError: (m: string) => void; name?: string; link?: boolean }) {
+  if (!firebaseConfigured()) return null;
+  const go = async (kind: 'google' | 'apple') => {
+    try {
+      const u = await providerSignIn(kind);
+      const first = (u.displayName ?? '').split(' ')[0];
+      const r = await call<{ user: PublicUser }>('profile', link ? {} : { name: name || first || undefined });
+      net.connect();
+      onUser(r.user);
+    } catch (e: any) {
+      if (e?.code !== 'auth/popup-closed-by-user') onError(e?.message ?? 'Sign-in failed');
+    }
+  };
+  return (
+    <>
+      {PROVIDERS.includes('google') && <button className="btn google block" onClick={() => go('google')}><b>G</b> {link ? 'Link Google' : 'Continue with Google'}</button>}
+      {PROVIDERS.includes('apple') && <button className="btn apple block" onClick={() => go('apple')}> {link ? 'Link Apple' : 'Sign in with Apple'}</button>}
+    </>
+  );
+}
+import { net } from './net';
+import { sfx, unlockAudio } from './sound';
+import { THEMES, TOKEN_STYLES, localHistory, updateSettings, useSettings, type BoardTheme, type TokenStyle } from './store';
+import { Icon } from './icons';
+
+export const AVATARS = ['🙂', '😎', '🦚', '🐘', '🐅', '🪷', '🥥', '🐓', '🦜', '🌾', '🌺', '🪔', '🎯', '👑', '🐒', '🐟'];
+
+export function AppBar({ title, onBack, right }: { title: string; onBack?: () => void; right?: React.ReactNode }) {
+  return (
+    <header className="appbar">
+      {onBack ? <button className="icon-btn" aria-label="Back" onClick={onBack}><Icon name="back" /></button> : <span className="appbar-logo">தா</span>}
+      <h1>{title}</h1>
+      <div className="appbar-right">{right}</div>
+    </header>
+  );
+}
+
+// ───────────────────────── splash / welcome ─────────────────────────
+
+export function Splash() {
+  return (
+    <div className="splash">
+      <div className="splash-mark">
+        <div className="kolam-ring" />
+        <span>தாயம்</span>
+      </div>
+      <h1>Dhayam</h1>
+      <p>The Tamil game of the dayakattai</p>
+    </div>
+  );
+}
+
+export function Welcome({ onDone, onOffline }: { onDone: (u: PublicUser) => void; onOffline: () => void }) {
+  const [name, setName] = useState('');
+  const [avatar, setAvatar] = useState(AVATARS[Math.floor(Math.random() * 6)]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const online = firebaseConfigured();
+  const guest = async () => {
+    unlockAudio();
+    setBusy(true);
+    setErr(null);
+    try {
+      await guestSignIn();
+      const r = await call<{ user: PublicUser }>('profile', { name, avatar });
+      net.connect();
+      onDone(r.user);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="welcome">
+      <div className="welcome-hero">
+        <div className="hero-board" aria-hidden>{Array.from({ length: 49 }, (_, i) => <i key={i} className={[3, 21, 27, 45, 8, 12, 36, 40].includes(i) ? 'x' : i === 24 ? 'c' : ''} />)}</div>
+        <h1>Dhayam <span>தாயம்</span></h1>
+        <p>Throw the dayakattai, cut your rivals, race to the centre.</p>
+      </div>
+      <div className="card form">
+        <label className="field">
+          <span>Your name</span>
+          <input value={name} maxLength={24} placeholder="e.g. Kavya" onChange={(e) => setName(e.target.value)} />
+        </label>
+        <div className="avatar-grid" role="radiogroup" aria-label="Avatar">
+          {AVATARS.map((a) => <button key={a} role="radio" aria-checked={a === avatar} className={`avatar-pick ${a === avatar ? 'on' : ''}`} onClick={() => setAvatar(a)}>{a}</button>)}
+        </div>
+        <button className="btn primary block" disabled={busy || !online} onClick={guest}>{busy ? 'Starting…' : 'Play as guest'}</button>
+        <ProviderButtons onUser={onDone} onError={setErr} name={name} />
+        {!online && <p className="muted small">Online play isn't set up in this build yet — bots and pass-and-play work offline.</p>}
+        {err && <p className="error">{err}</p>}
+        <button className="btn ghost block" onClick={() => { unlockAudio(); onOffline(); }}>Play offline (bots & pass-and-play)</button>
+        <p className="muted tiny">No phone number or email needed. Guests can link Google or Apple later from Profile.</p>
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── home / dashboard ─────────────────────────
+
+export function Home({ user, go }: { user: PublicUser | null; go: (s: string) => void }) {
+  const [rooms, setRooms] = useState<{ code: string; host: string; players: number; maxPlayers: number }[]>([]);
+  const [recent, setRecent] = useState<any[]>([]);
+  useEffect(() => {
+    if (!user) return;
+    void api('/api/rooms/public').then((r) => setRooms(r.rooms)).catch(() => undefined);
+    void api('/api/history').then((r) => setRecent(r.history.slice(0, 3))).catch(() => undefined);
+  }, [user]);
+  const local = localHistory().slice(0, 3);
+  const cards: { id: string; title: string; sub: string; icon: string; tone: string; needsOnline?: boolean }[] = [
+    { id: 'friends-room', title: 'Play with Friends', sub: 'Private room · code or link', icon: 'users', tone: 'maroon', needsOnline: true },
+    { id: 'bots', title: 'Play with Bots', sub: 'Five levels, Beginner → Expert', icon: 'bot', tone: 'turmeric' },
+    { id: 'quick', title: 'Quick Match', sub: 'Random opponents online', icon: 'bolt', tone: 'green', needsOnline: true },
+    { id: 'local', title: 'Local Multiplayer', sub: 'Pass and play on one device', icon: 'device', tone: 'indigo' },
+  ];
+  return (
+    <div className="screen home">
+      <AppBar title="Dhayam" right={user ? <button className="user-chip" onClick={() => go('profile')}><span>{user.avatar}</span> Lv {user.level}</button> : <button className="chip" onClick={() => go('welcome')}>Sign in</button>} />
+      <div className="scroll">
+        {user && (
+          <div className="hello">
+            <div>
+              <div className="muted small">Vanakkam,</div>
+              <div className="hello-name">{user.username}</div>
+            </div>
+            <div className="hello-stats"><b>{user.rating}</b><span>rating</span></div>
+            <div className="hello-stats"><b>{user.wins}</b><span>wins</span></div>
+          </div>
+        )}
+        <div className="mode-grid">
+          {cards.map((c) => {
+            const off = c.needsOnline && !user;
+            return (
+              <button key={c.id} className={`mode-card ${c.tone}`} onClick={() => { sfx.click(); go(off ? 'welcome' : c.id); }}>
+                <span className="mode-icon"><Icon name={c.icon} size={28} /></span>
+                <strong>{c.title}</strong>
+                <span>{off ? 'Sign in to play online' : c.sub}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="row wrap">
+          <button className="tile" onClick={() => go('howto')}><Icon name="book" /> How to play</button>
+          <button className="tile" onClick={() => go('ranks')}><Icon name="trophy" /> Leaderboard</button>
+          <button className="tile" onClick={() => go('history')}><Icon name="history" /> Recent games</button>
+        </div>
+        {rooms.length > 0 && (
+          <section>
+            <h3 className="section-title">Open public rooms</h3>
+            {rooms.map((r) => (
+              <button key={r.code} className="list-row" onClick={() => net.send({ t: 'room.join', code: r.code })}>
+                <span className="avatar sm">🎲</span><span className="grow">{r.host}'s room</span><span className="muted">{r.players}/{r.maxPlayers}</span><span className="chip">Join</span>
+              </button>
+            ))}
+          </section>
+        )}
+        {(recent.length > 0 || local.length > 0) && (
+          <section>
+            <h3 className="section-title">Recent games</h3>
+            {recent.map((h) => <HistoryRow key={h.game_id} h={h} />)}
+            {recent.length === 0 && local.map((g, i) => <LocalRow key={i} g={g} />)}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HistoryRow({ h }: { h: any }) {
+  const opp = (h.opponents as any[]).map((o) => o.avatar).join(' ');
+  return (
+    <div className="list-row">
+      <span className={`result-dot ${h.result}`}>{h.result === 'win' ? 'W' : h.result === 'loss' ? 'L' : h.result === 'draw' ? 'D' : 'A'}</span>
+      <span className="grow">{h.mode === 'bots' ? 'Vs bots' : h.mode === 'quick' ? 'Quick match' : 'Friends'} · #{h.placement} <span className="muted">{opp}</span></span>
+      {h.rated !== 'none' && <span className={h.rating_change >= 0 ? 'up' : 'down'}>{h.rating_change >= 0 ? '+' : ''}{h.rating_change}</span>}
+      <span className="muted small">{new Date(h.created_at).toLocaleDateString()}</span>
+    </div>
+  );
+}
+function LocalRow({ g }: { g: ReturnType<typeof localHistory>[number] }) {
+  const winner = g.players[g.ranking[0]];
+  const won = g.mySeat !== null && g.ranking[0] === g.mySeat;
+  return (
+    <div className="list-row">
+      <span className={`result-dot ${g.mySeat === null ? 'draw' : won ? 'win' : 'loss'}`}>{g.mySeat === null ? '•' : won ? 'W' : 'L'}</span>
+      <span className="grow">{g.mode === 'bots' ? 'Vs bots (offline)' : 'Pass & play'} · {winner?.avatar} {winner?.name} won</span>
+      <span className="muted small">{new Date(g.at).toLocaleDateString()}</span>
+    </div>
+  );
+}
+
+// ───────────────────────── rules picker (documented variants only) ─────────────────────────
+
+export function RulesPicker({ rules, onChange, disabled }: { rules: Partial<RulesConfig>; onChange: (r: Partial<RulesConfig>) => void; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="card">
+      <button className="list-row plain" onClick={() => setOpen(!open)}><span className="grow"><b>House rules</b> <span className="muted small">{Object.keys(rules).some((k) => (rules as any)[k] !== (DEFAULT_RULES as any)[k]) ? 'custom' : 'traditional defaults'}</span></span><span>{open ? '▴' : '▾'}</span></button>
+      {open && RULE_VARIANTS.map((v) => {
+        const cur = (rules as any)[v.key] ?? (DEFAULT_RULES as any)[v.key];
+        return (
+          <div key={v.key} className="setting">
+            <div><div>{v.label}</div><div className="muted tiny">{v.help}</div></div>
+            <div className="seg">
+              {v.values.map((o) => <button key={String(o.value)} disabled={disabled} className={cur === o.value ? 'on' : ''} onClick={() => onChange({ ...rules, [v.key]: o.value })}>{o.label}</button>)}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { label: string; value: T }[]; onChange: (v: T) => void }) {
+  return <div className="seg">{options.map((o) => <button key={String(o.value)} className={o.value === value ? 'on' : ''} onClick={() => onChange(o.value)}>{o.label}</button>)}</div>;
+}
+
+// ───────────────────────── bots setup ─────────────────────────
+
+export function BotSetup({ onBack, onStartLocal, online }: { onBack: () => void; onStartLocal: (bots: BotLevel[], rules: Partial<RulesConfig>) => void; online: boolean }) {
+  const s = useSettings();
+  const [count, setCount] = useState(3);
+  const [levels, setLevels] = useState<BotLevel[]>([s.botLevel, s.botLevel, s.botLevel]);
+  const [rules, setRules] = useState<Partial<RulesConfig>>({});
+  const [rated, setRated] = useState(online);
+  const start = () => {
+    const bots = levels.slice(0, count);
+    updateSettings({ botLevel: bots[0] });
+    if (rated && online) {
+      net.send({ t: 'room.create', mode: 'bots', settings: { maxPlayers: (count + 1) as 2 | 3 | 4, turnSeconds: 0, rules }, bots: bots.map((level, i) => ({ seat: i + 1, level })), autoStart: true });
+    } else onStartLocal(bots, rules);
+  };
+  return (
+    <div className="screen">
+      <AppBar title="Play with Bots" onBack={onBack} />
+      <div className="scroll">
+        <div className="card">
+          <div className="setting"><span>Opponents</span><Seg value={count} onChange={setCount} options={[{ label: '1', value: 1 }, { label: '2', value: 2 }, { label: '3', value: 3 }]} /></div>
+          {Array.from({ length: count }, (_, i) => (
+            <div key={i} className="bot-row">
+              <span className="avatar sm">{BOT_AVATARS[i]}</span>
+              <span className="grow"><b>{BOT_NAMES[i]}</b><span className="muted tiny block">{BOT_LEVELS.find((b) => b.level === levels[i])?.blurb}</span></span>
+              <select value={levels[i]} onChange={(e) => setLevels(levels.map((l, j) => (j === i ? (e.target.value as BotLevel) : l)))} aria-label={`Difficulty for ${BOT_NAMES[i]}`}>
+                {BOT_LEVELS.map((b) => <option key={b.level} value={b.level}>{b.label}</option>)}
+              </select>
+            </div>
+          ))}
+        </div>
+        <RulesPicker rules={rules} onChange={setRules} />
+        {online && (
+          <label className="card setting toggle">
+            <span><b>Rated</b><span className="muted tiny block">Played on the server, counts toward your bot rating and achievements</span></span>
+            <input type="checkbox" checked={rated} onChange={(e) => setRated(e.target.checked)} />
+          </label>
+        )}
+        <button className="btn primary block big" onClick={start}>Start game</button>
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── local setup ─────────────────────────
+
+export function LocalSetup({ onBack, onStart }: { onBack: () => void; onStart: (players: { name: string; color: string; avatar: string; bot: BotLevel | null }[], rules: Partial<RulesConfig>) => void }) {
+  const s = useSettings();
+  const [count, setCount] = useState<2 | 3 | 4>(s.playerCount);
+  const [names, setNames] = useState(s.localNames);
+  const [colors, setColors] = useState([0, 1, 2, 3]);
+  const [bots, setBots] = useState<(BotLevel | null)[]>([null, null, null, null]);
+  const [rules, setRules] = useState<Partial<RulesConfig>>({});
+  const [pass, setPass] = useState(s.passDevice);
+  const cycleColor = (i: number) => {
+    const used = new Set(colors.slice(0, count).filter((_, j) => j !== i));
+    let c = colors[i];
+    do c = (c + 1) % 4; while (used.has(c));
+    setColors(colors.map((x, j) => (j === i ? c : x)));
+  };
+  return (
+    <div className="screen">
+      <AppBar title="Local Multiplayer" onBack={onBack} />
+      <div className="scroll">
+        <div className="card">
+          <div className="setting"><span>Players</span><Seg value={count} onChange={(v) => setCount(v)} options={[{ label: '2', value: 2 }, { label: '3', value: 3 }, { label: '4', value: 4 }]} /></div>
+          {Array.from({ length: count }, (_, i) => (
+            <div key={i} className="bot-row">
+              <button className="swatch" style={{ background: PLAYER_COLORS[colors[i]] }} aria-label={`Colour: ${COLOR_NAMES[colors[i]]}. Tap to change`} onClick={() => cycleColor(i)} />
+              <input className="grow" value={names[i]} maxLength={16} aria-label={`Player ${i + 1} name`} onChange={(e) => setNames(names.map((n, j) => (j === i ? e.target.value : n)))} disabled={!!bots[i]} />
+              <select value={bots[i] ?? 'human'} onChange={(e) => setBots(bots.map((b, j) => (j === i ? (e.target.value === 'human' ? null : (e.target.value as BotLevel)) : b)))} aria-label={`Player ${i + 1} type`}>
+                <option value="human">Human</option>
+                {BOT_LEVELS.map((b) => <option key={b.level} value={b.level}>Bot · {b.label}</option>)}
+              </select>
+            </div>
+          ))}
+        </div>
+        <label className="card setting toggle">
+          <span><b>Pass-the-device screen</b><span className="muted tiny block">Shows whose turn it is before each player throws</span></span>
+          <input type="checkbox" checked={pass} onChange={(e) => setPass(e.target.checked)} />
+        </label>
+        <RulesPicker rules={rules} onChange={setRules} />
+        <button className="btn primary block big" onClick={() => {
+          updateSettings({ playerCount: count, localNames: names, passDevice: pass });
+          onStart(Array.from({ length: count }, (_, i) => ({ name: bots[i] ? BOT_NAMES[i + 4] : names[i] || `Player ${i + 1}`, color: PLAYER_COLORS[colors[i]], avatar: bots[i] ? BOT_AVATARS[i + 3] : AVATARS[i + 2], bot: bots[i] })), rules);
+        }} disabled={bots.slice(0, count).every((b) => b)}>Start game</button>
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── friends room: create / join ─────────────────────────
+
+export function FriendsRoom({ onBack, initialCode }: { onBack: () => void; initialCode?: string }) {
+  const s = useSettings();
+  const [tab, setTab] = useState<'create' | 'join'>(initialCode ? 'join' : 'create');
+  const [code, setCode] = useState(initialCode ?? '');
+  const [max, setMax] = useState<2 | 3 | 4>(s.playerCount);
+  const [humans, setHumans] = useState(2);
+  const [botLevel, setBotLevel] = useState<BotLevel>(s.botLevel);
+  const [privacy, setPrivacy] = useState(s.privacy);
+  const [timer, setTimer] = useState(s.turnSeconds);
+  const [rules, setRules] = useState<Partial<RulesConfig>>({});
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => net.on((m) => m.t === 'error' && setErr(m.message)), []);
+  const create = () => {
+    updateSettings({ playerCount: max, privacy, turnSeconds: timer, botLevel });
+    const h = Math.min(humans, max);
+    const bots = Array.from({ length: max - h }, (_, i) => ({ seat: h + i, level: botLevel }));
+    net.send({ t: 'room.create', settings: { maxPlayers: max, privacy, turnSeconds: timer, rules }, bots });
+  };
+  return (
+    <div className="screen">
+      <AppBar title="Play with Friends" onBack={onBack} />
+      <div className="scroll">
+        <Seg value={tab} onChange={setTab} options={[{ label: 'Create room', value: 'create' }, { label: 'Join room', value: 'join' }]} />
+        {tab === 'create' ? (
+          <>
+            <div className="card">
+              <div className="setting"><span>Seats</span><Seg value={max} onChange={(v) => { setMax(v); setHumans(Math.min(humans, v)); }} options={[{ label: '2', value: 2 }, { label: '3', value: 3 }, { label: '4', value: 4 }]} /></div>
+              <div className="setting"><span>People</span><Seg value={Math.min(humans, max)} onChange={setHumans} options={Array.from({ length: max - 1 }, (_, i) => ({ label: String(i + 2), value: i + 2 }))} /></div>
+              {humans < max && (
+                <div className="setting"><span>Fill other seats with</span>
+                  <select value={botLevel} onChange={(e) => setBotLevel(e.target.value as BotLevel)}>{BOT_LEVELS.map((b) => <option key={b.level} value={b.level}>{b.label} bots</option>)}</select>
+                </div>
+              )}
+              <div className="setting"><span>Privacy</span><Seg value={privacy} onChange={setPrivacy} options={[{ label: '🔒 Private', value: 'private' }, { label: '🌐 Public', value: 'public' }]} /></div>
+              <div className="setting"><span>Turn timer</span><Seg value={timer} onChange={setTimer} options={[{ label: 'Off', value: 0 }, { label: '20s', value: 20 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }]} /></div>
+            </div>
+            <RulesPicker rules={rules} onChange={setRules} />
+            <button className="btn primary block big" onClick={create}>Create room</button>
+          </>
+        ) : (
+          <div className="card form">
+            <label className="field">
+              <span>Room code</span>
+              <input className="code-input" value={code} maxLength={6} autoCapitalize="characters" autoComplete="off" placeholder="ABC234" onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
+            </label>
+            <button className="btn primary block" disabled={code.length !== 6} onClick={() => { setErr(null); net.send({ t: 'room.join', code }); }}>Join</button>
+          </div>
+        )}
+        {err && <p className="error">{err}</p>}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── lobby ─────────────────────────
+
+export function Lobby({ room, me }: { room: RoomView; me: PublicUser }) {
+  const isHost = room.hostId === me.id;
+  const [friends, setFriends] = useState<any[]>([]);
+  const [showInvite, setShowInvite] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => net.on((m) => m.t === 'error' && setErr(m.message)), []);
+  useEffect(() => {
+    if (showInvite) void api('/api/friends').then((r) => setFriends(r.friends)).catch(() => undefined);
+  }, [showInvite]);
+  const link = `${location.origin}/?room=${room.code}`;
+  const mySeat = room.seats.findIndex((s) => s.kind === 'human' && s.userId === me.id);
+  const mine = room.seats[mySeat];
+  const occupied = room.seats.filter((s) => s.kind !== 'empty').length;
+  const allReady = room.seats.every((s) => s.kind !== 'human' || s.ready || s.userId === room.hostId);
+  const share = async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: 'Play Dhayam with me', text: `Join my Dhayam room: ${room.code}`, url: link });
+      else {
+        await navigator.clipboard.writeText(link);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }
+    } catch {
+      /* cancelled */
+    }
+  };
+  return (
+    <div className="screen">
+      <AppBar title="Lobby" onBack={() => net.send({ t: 'room.leave' })} right={isHost ? <button className="chip" onClick={() => net.send({ t: 'room.close' })}>Close room</button> : null} />
+      <div className="scroll">
+        <div className="code-card">
+          <span className="muted small">{room.settings.privacy === 'public' ? '🌐 Public room' : '🔒 Private room'} · code</span>
+          <div className="room-code" aria-label={`Room code ${room.code.split('').join(' ')}`}>{room.code}</div>
+          <div className="row">
+            <button className="chip big" onClick={() => { void navigator.clipboard?.writeText(room.code); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Icon name="copy" size={16} /> {copied ? 'Copied' : 'Copy'}</button>
+            <button className="chip big" onClick={share}><Icon name="share" size={16} /> Invite link</button>
+            <button className="chip big" onClick={() => setShowInvite(true)}><Icon name="users" size={16} /> Friends</button>
+          </div>
+        </div>
+        <div className="seats">
+          {room.seats.map((s, i) => (
+            <div key={i} className={`seat ${s.kind}`} style={{ ['--pc' as any]: PLAYER_COLORS[sidesFor(room.settings.maxPlayers)[i]] }}>
+              {s.kind === 'empty' ? (
+                <>
+                  <span className="avatar sm empty">+</span>
+                  <span className="grow muted">Open seat</span>
+                  {mySeat >= 0 && <button className="chip" onClick={() => net.send({ t: 'room.seat', seat: i })}>Sit here</button>}
+                  {isHost && <select className="chip" value="" onChange={(e) => e.target.value && net.send({ t: 'room.addBot', seat: i, level: e.target.value as BotLevel })} aria-label="Add bot"><option value="">+ Bot</option>{BOT_LEVELS.map((b) => <option key={b.level} value={b.level}>{b.label}</option>)}</select>}
+                </>
+              ) : s.kind === 'bot' ? (
+                <>
+                  <span className="avatar sm">{s.avatar}</span>
+                  <span className="grow"><b>{s.name}</b> <span className="tag">{s.level} bot</span></span>
+                  {isHost && <button className="icon-btn sm" aria-label={`Remove ${s.name}`} onClick={() => net.send({ t: 'room.removeBot', seat: i })}><Icon name="close" size={16} /></button>}
+                </>
+              ) : (
+                <>
+                  <span className="avatar sm">{s.avatar}<i className={`presence ${s.connected ? 'on' : ''}`} /></span>
+                  <span className="grow"><b>{s.name}</b>{s.userId === room.hostId && <span className="tag">host</span>}{s.userId === me.id && <span className="tag">you</span>}
+                    <span className="muted tiny block">{!s.connected ? 'Disconnected' : s.userId === room.hostId ? 'Ready' : s.ready ? 'Ready ✓' : 'Not ready'}</span></span>
+                  {isHost && s.userId !== me.id && <button className="chip" onClick={() => net.send({ t: 'room.kick', userId: s.userId })}>Kick</button>}
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+        {isHost && (
+          <div className="card">
+            <div className="setting"><span>Seats</span><Seg value={room.settings.maxPlayers} onChange={(v) => net.send({ t: 'room.settings', settings: { maxPlayers: v } })} options={[{ label: '2', value: 2 as 2 }, { label: '3', value: 3 as 3 }, { label: '4', value: 4 as 4 }]} /></div>
+            <div className="setting"><span>Privacy</span><Seg value={room.settings.privacy} onChange={(v) => net.send({ t: 'room.settings', settings: { privacy: v } })} options={[{ label: 'Private', value: 'private' as const }, { label: 'Public', value: 'public' as const }]} /></div>
+            <div className="setting"><span>Turn timer</span><Seg value={room.settings.turnSeconds} onChange={(v) => net.send({ t: 'room.settings', settings: { turnSeconds: v } as Partial<RoomSettings> })} options={[{ label: 'Off', value: 0 }, { label: '20s', value: 20 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }]} /></div>
+          </div>
+        )}
+        <RulesPicker rules={room.settings.rules} disabled={!isHost} onChange={(r) => net.send({ t: 'room.settings', settings: { rules: r } })} />
+        {err && <p className="error">{err}</p>}
+        {isHost ? (
+          <button className="btn primary block big" disabled={occupied < 2 || !allReady} onClick={() => { setErr(null); net.send({ t: 'room.start' }); }}>
+            {occupied < 2 ? 'Waiting for players…' : !allReady ? 'Waiting for everyone to be ready' : 'Start game'}
+          </button>
+        ) : mine?.kind === 'human' ? (
+          <button className={`btn block big ${mine.ready ? '' : 'primary'}`} onClick={() => net.send({ t: 'room.ready', ready: !mine.ready })}>{mine.ready ? 'Not ready' : "I'm ready"}</button>
+        ) : null}
+      </div>
+      {showInvite && (
+        <div className="overlay" onClick={() => setShowInvite(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <h3>Invite friends</h3>
+            {friends.length === 0 && <p className="muted">No friends yet — add some from the Friends tab, or share the link.</p>}
+            {friends.map((f) => (
+              <div key={f.id} className="list-row">
+                <span className="avatar sm">{f.avatar}<i className={`presence ${f.online ? 'on' : ''}`} /></span>
+                <span className="grow">{f.username}</span>
+                <button className="chip" disabled={!f.online} onClick={() => net.send({ t: 'invite', userId: f.id })}>{f.online ? 'Invite' : 'Offline'}</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ───────────────────────── quick match ─────────────────────────
+
+export function QuickMatch({ onBack }: { onBack: () => void }) {
+  const s = useSettings();
+  const [players, setPlayers] = useState<2 | 3 | 4>(s.playerCount);
+  const [botFill, setBotFill] = useState<BotLevel | null>(s.botLevel);
+  const [state, setState] = useState<'idle' | 'waiting'>('idle');
+  const [waiting, setWaiting] = useState(0);
+  const [secs, setSecs] = useState(0);
+  useEffect(() => net.on((m) => {
+    if (m.t === 'match.status') {
+      setState(m.state === 'waiting' ? 'waiting' : 'idle');
+      setWaiting(m.waiting);
+    }
+    if (m.t === 'error') setState('idle');
+  }), []);
+  useEffect(() => {
+    if (state !== 'waiting') return setSecs(0);
+    const iv = setInterval(() => setSecs((x) => x + 1), 1000);
+    return () => clearInterval(iv);
+  }, [state]);
+  useEffect(() => () => net.send({ t: 'match.cancel' }), []);
+  return (
+    <div className="screen">
+      <AppBar title="Quick Match" onBack={onBack} />
+      <div className="scroll">
+        {state === 'idle' ? (
+          <>
+            <div className="card">
+              <div className="setting"><span>Players</span><Seg value={players} onChange={setPlayers} options={[{ label: '2', value: 2 as 2 }, { label: '3', value: 3 as 3 }, { label: '4', value: 4 as 4 }]} /></div>
+              <div className="setting"><span>If nobody's around after 20s</span>
+                <select value={botFill ?? 'wait'} onChange={(e) => setBotFill(e.target.value === 'wait' ? null : (e.target.value as BotLevel))}>
+                  <option value="wait">Keep waiting</option>
+                  {BOT_LEVELS.map((b) => <option key={b.level} value={b.level}>Fill with {b.label} bots</option>)}
+                </select>
+              </div>
+            </div>
+            <button className="btn primary block big" onClick={() => { updateSettings({ playerCount: players }); net.send({ t: 'match.queue', players, botFill }); setState('waiting'); }}>Find a match</button>
+          </>
+        ) : (
+          <div className="searching">
+            <div className="radar"><span>🎲</span></div>
+            <h2>Finding players…</h2>
+            <p className="muted">{waiting} of {players} here · {secs}s</p>
+            {botFill && secs >= 20 && <p className="muted small">Filling with bots…</p>}
+            <button className="btn" onClick={() => { net.send({ t: 'match.cancel' }); setState('idle'); }}>Cancel</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── friends ─────────────────────────
+
+export function Friends({ me }: { me: PublicUser | null }) {
+  const [data, setData] = useState<{ friends: any[]; incoming: any[]; outgoing: any[] }>({ friends: [], incoming: [], outgoing: [] });
+  const [recent, setRecent] = useState<any[]>([]);
+  const [q, setQ] = useState('');
+  const [results, setResults] = useState<any[]>([]);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = () => {
+    void api('/api/friends').then(setData).catch(() => undefined);
+    void api('/api/recent-opponents').then((r) => setRecent(r.opponents)).catch(() => undefined);
+  };
+  useEffect(() => {
+    if (!me) return;
+    load();
+    return net.on((m) => m.t === 'presence' && load());
+  }, [me]);
+  useEffect(() => {
+    if (q.trim().length < 2) return setResults([]);
+    const t = setTimeout(() => void api(`/api/users/search?q=${encodeURIComponent(q.trim())}`).then((r) => setResults(r.users)).catch(() => undefined), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+  if (!me) return <div className="screen"><AppBar title="Friends" /><div className="scroll"><p className="muted">Sign in (a guest account is fine) to add friends.</p></div></div>;
+  const add = async (id: string) => {
+    const r = await api('/api/friends/request', { body: { userId: id } }).catch((e) => ({ status: e.message }));
+    setMsg(r.status === 'sent' ? 'Request sent' : r.status === 'accepted' ? 'You are now friends' : r.status === 'exists' ? 'Already requested' : r.status);
+    load();
+  };
+  const friendIds = new Set([...data.friends, ...data.outgoing].map((f) => f.id));
+  return (
+    <div className="screen">
+      <AppBar title="Friends" />
+      <div className="scroll">
+        <div className="card">
+          <div className="muted tiny">Your player ID — share it so friends can find you</div>
+          <div className="row"><code className="pid">{me.id.slice(0, 8)}…</code><button className="chip" onClick={() => void navigator.clipboard?.writeText(me.id)}>Copy ID</button></div>
+        </div>
+        <label className="search"><Icon name="search" /><input placeholder="Search by name or player ID" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        {msg && <p className="muted small">{msg}</p>}
+        {results.map((u) => (
+          <div key={u.id} className="list-row">
+            <span className="avatar sm">{u.avatar}<i className={`presence ${u.online ? 'on' : ''}`} /></span>
+            <span className="grow">{u.username} <span className="muted tiny">· {u.rating}</span></span>
+            {friendIds.has(u.id) ? <span className="muted small">Added</span> : <button className="chip" onClick={() => add(u.id)}>Add</button>}
+          </div>
+        ))}
+        {data.incoming.length > 0 && <h3 className="section-title">Requests</h3>}
+        {data.incoming.map((u) => (
+          <div key={u.id} className="list-row">
+            <span className="avatar sm">{u.avatar}</span>
+            <span className="grow">{u.username}</span>
+            <button className="chip primary" onClick={async () => { await api('/api/friends/respond', { body: { userId: u.id, accept: true } }); load(); }}>Accept</button>
+            <button className="chip" onClick={async () => { await api('/api/friends/respond', { body: { userId: u.id, accept: false } }); load(); }}>Decline</button>
+          </div>
+        ))}
+        <h3 className="section-title">Friends ({data.friends.length})</h3>
+        {data.friends.length === 0 && <p className="muted small">Search above, or add someone you played recently.</p>}
+        {[...data.friends].sort((a, b) => Number(b.online) - Number(a.online)).map((u) => (
+          <div key={u.id} className="list-row">
+            <span className="avatar sm">{u.avatar}<i className={`presence ${u.online ? 'on' : ''}`} /></span>
+            <span className="grow">{u.username}<span className="muted tiny block">{u.online ? 'Online' : 'Offline'} · {u.rating}</span></span>
+            {net.room && u.online && <button className="chip" onClick={() => net.send({ t: 'invite', userId: u.id })}>Invite</button>}
+            <button className="icon-btn sm" aria-label={`Remove ${u.username}`} onClick={async () => { await api(`/api/friends/${u.id}`, { method: 'DELETE' }); load(); }}><Icon name="close" size={16} /></button>
+          </div>
+        ))}
+        {data.outgoing.length > 0 && <p className="muted small">Pending: {data.outgoing.map((u) => u.username).join(', ')}</p>}
+        {recent.length > 0 && <h3 className="section-title">Recent opponents</h3>}
+        {recent.map((o) => (
+          <div key={o.userId} className="list-row">
+            <span className="avatar sm">{o.avatar}<i className={`presence ${o.online ? 'on' : ''}`} /></span>
+            <span className="grow">{o.name}</span>
+            {friendIds.has(o.userId) ? <span className="muted small">Friend</span> : <button className="chip" onClick={() => add(o.userId)}>Add</button>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── leaderboard ─────────────────────────
+
+export function Leaderboard({ me, onBack }: { me: PublicUser | null; onBack?: () => void }) {
+  const [scope, setScope] = useState<'global' | 'friends'>('global');
+  const [period, setPeriod] = useState<'week' | 'month' | 'all'>('all');
+  const [kind, setKind] = useState<'pvp' | 'bot'>('pvp');
+  const [rows, setRows] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (!me) return;
+    setRows(null);
+    void api(`/api/leaderboard?scope=${scope}&period=${period}&kind=${kind}`).then((r) => setRows(r.rows)).catch(() => setRows([]));
+  }, [scope, period, kind, me]);
+  return (
+    <div className="screen">
+      <AppBar title="Leaderboard" onBack={onBack} />
+      <div className="scroll">
+        {!me ? <p className="muted">Sign in to see the leaderboard.</p> : (
+          <>
+            <Seg value={scope} onChange={setScope} options={[{ label: 'Global', value: 'global' }, { label: 'Friends', value: 'friends' }]} />
+            <Seg value={period} onChange={setPeriod} options={[{ label: 'Weekly', value: 'week' }, { label: 'Monthly', value: 'month' }, { label: 'All-time', value: 'all' }]} />
+            <Seg value={kind} onChange={setKind} options={[{ label: 'Vs people', value: 'pvp' }, { label: 'Vs bots', value: 'bot' }]} />
+            {rows === null && <p className="muted">Loading…</p>}
+            {rows?.length === 0 && <p className="muted">No ranked games in this period yet.</p>}
+            <ol className="board-list">
+              {rows?.map((r, i) => (
+                <li key={r.user.id} className={r.user.id === me.id ? 'me' : ''}>
+                  <span className={`rank r${i + 1}`}>{i + 1}</span>
+                  <span className="avatar sm">{r.user.avatar}</span>
+                  <span className="grow">{r.user.username}<span className="muted tiny block">Lv {r.user.level} · {r.wins} {r.wins === 1 ? "win" : "wins"}</span></span>
+                  <b>{period === 'all' ? r.score : `${r.score >= 0 ? '+' : ''}${r.score}`}</b>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── profile / history / settings / how-to ─────────────────────────
+
+const ACHIEVEMENTS: Record<string, { name: string; icon: string; desc: string }> = {
+  first_victory: { name: 'First Victory', icon: '🥇', desc: 'Win your first game' },
+  winning_streak: { name: 'Winning Streak', icon: '🔥', desc: 'Win 3 in a row' },
+  master_strategist: { name: 'Master Strategist', icon: '🧠', desc: 'Beat an Expert bot' },
+  bot_slayer: { name: 'Bot Slayer', icon: '🤖', desc: 'Win 10 rated bot games' },
+  multiplayer_champion: { name: 'Multiplayer Champion', icon: '👑', desc: 'Win 10 games vs people' },
+  comeback_winner: { name: 'Comeback Winner', icon: '🌅', desc: 'Win after losing 3+ tokens' },
+};
+
+export function Profile({ me, go, onSignOut, onUser }: { me: PublicUser | null; go: (s: string) => void; onSignOut: () => void; onUser: (u: PublicUser) => void }) {
+  const [info, setInfo] = useState<{ achievements: string[]; favouriteMode: string | null } | null>(null);
+  const [edit, setEdit] = useState(false);
+  const [name, setName] = useState(me?.username ?? '');
+  const [avatar, setAvatar] = useState(me?.avatar ?? '🙂');
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!me) return;
+    void api('/api/me').then(setInfo).catch(() => undefined);
+  }, [me?.id, me?.gamesPlayed]);
+  if (!me) {
+    return (
+      <div className="screen"><AppBar title="Profile" right={<button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><Icon name="gear" /></button>} />
+        <div className="scroll"><p className="muted">You're playing offline.</p><button className="btn primary" onClick={() => go('welcome')}>Sign in or play as guest</button></div></div>
+    );
+  }
+  const winPct = me.gamesPlayed ? Math.round((me.wins / me.gamesPlayed) * 100) : 0;
+  const lv = me.level;
+  const nextXp = 50 * lv * lv;
+  const prevXp = 50 * (lv - 1) * (lv - 1);
+  return (
+    <div className="screen">
+      <AppBar title="Profile" right={<button className="icon-btn" aria-label="Settings" onClick={() => go('settings')}><Icon name="gear" /></button>} />
+      <div className="scroll">
+        <div className="profile-head">
+          <div className="big-avatar">{me.avatar}</div>
+          <div className="grow">
+            <h2>{me.username}</h2>
+            <div className="muted tiny">ID {me.id.slice(0, 8)} · {me.isGuest ? 'Guest' : 'Linked account'}</div>
+            <div className="xpbar" aria-label={`Level ${lv}`}><i style={{ width: `${Math.min(100, ((me.xp - prevXp) / (nextXp - prevXp)) * 100)}%` }} /></div>
+            <div className="muted tiny">Level {lv} · {me.xp} XP · next at {nextXp}</div>
+          </div>
+          <button className="chip" onClick={() => setEdit(!edit)}>Edit</button>
+        </div>
+        {edit && (
+          <div className="card form">
+            <label className="field"><span>Name</span><input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} /></label>
+            <div className="avatar-grid">{AVATARS.map((a) => <button key={a} className={`avatar-pick ${a === avatar ? 'on' : ''}`} onClick={() => setAvatar(a)}>{a}</button>)}</div>
+            <button className="btn primary" onClick={async () => { const r = await api('/api/me', { method: 'PATCH', body: { username: name, avatar } }); onUser(r.user); setEdit(false); }}>Save</button>
+          </div>
+        )}
+        <div className="stat-grid">
+          <div><b>{me.gamesPlayed}</b><span>Games</span></div>
+          <div><b>{me.wins}</b><span>Wins</span></div>
+          <div><b>{me.losses}</b><span>Losses</span></div>
+          <div><b>{winPct}%</b><span>Win rate</span></div>
+          <div><b>{me.rating}</b><span>Rank rating</span></div>
+          <div><b>{me.highestRating}</b><span>Highest</span></div>
+          <div><b>{me.botRating}</b><span>Bot rating</span></div>
+          <div><b>{me.bestStreak}</b><span>Best streak</span></div>
+        </div>
+        {info?.favouriteMode && <p className="muted small">Favourite mode: {info.favouriteMode === 'bots' ? 'Vs bots' : info.favouriteMode === 'quick' ? 'Quick match' : 'Friends'}</p>}
+        <h3 className="section-title">Achievements</h3>
+        <div className="achv-grid">
+          {Object.entries(ACHIEVEMENTS).map(([id, a]) => {
+            const got = info?.achievements.includes(id);
+            return <div key={id} className={`achv ${got ? 'got' : ''}`}><span>{a.icon}</span><b>{a.name}</b><small>{a.desc}</small></div>;
+          })}
+        </div>
+        <h3 className="section-title">Cosmetics</h3>
+        <p className="muted small">Unlock board themes and token styles as you level up — they never change the rules.</p>
+        <button className="btn block" onClick={() => go('settings')}>Choose board & tokens</button>
+        <button className="btn block" onClick={() => go('history')}>Match history</button>
+        {me.isGuest && PROVIDERS.length > 0 && (
+          <div className="card">
+            <b>Keep your progress</b>
+            <p className="muted small">Link a Google or Apple account so you can sign in on another device.</p>
+            <ProviderButtons onUser={onUser} onError={setErr} link />
+            {err && <p className="error">{err}</p>}
+          </div>
+        )}
+        <button className="btn ghost block" onClick={onSignOut}>{me.isGuest ? 'Sign out (guest progress is lost)' : 'Sign out'}</button>
+      </div>
+    </div>
+  );
+}
+
+export function History({ me, onBack }: { me: PublicUser | null; onBack: () => void }) {
+  const [rows, setRows] = useState<any[] | null>(null);
+  useEffect(() => {
+    if (me) void api('/api/history').then((r) => setRows(r.history)).catch(() => setRows([]));
+  }, [me]);
+  const local = localHistory();
+  return (
+    <div className="screen">
+      <AppBar title="Game history" onBack={onBack} />
+      <div className="scroll">
+        {me && <h3 className="section-title">Online</h3>}
+        {me && rows === null && <p className="muted">Loading…</p>}
+        {me && rows?.length === 0 && <p className="muted small">No online games yet.</p>}
+        {rows?.map((h) => <HistoryRow key={h.game_id} h={h} />)}
+        <h3 className="section-title">On this device</h3>
+        {local.length === 0 && <p className="muted small">No offline games yet.</p>}
+        {local.map((g, i) => <LocalRow key={i} g={g} />)}
+      </div>
+    </div>
+  );
+}
+
+export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: () => void }) {
+  const s = useSettings();
+  const level = me?.level ?? levelForXp(0);
+  const tog = (k: 'sound' | 'music' | 'haptics' | 'reducedMotion' | 'showRoute' | 'passDevice', label: string, help?: string) => (
+    <label className="setting toggle">
+      <span>{label}{help && <span className="muted tiny block">{help}</span>}</span>
+      <input type="checkbox" checked={s[k]} onChange={(e) => updateSettings({ [k]: e.target.checked })} />
+    </label>
+  );
+  return (
+    <div className="screen">
+      <AppBar title="Settings" onBack={onBack} />
+      <div className="scroll">
+        <div className="card">
+          {tog('sound', 'Sound effects')}
+          {tog('music', 'Music', 'Gentle tanpura drone in Mayamalavagowla')}
+          {tog('haptics', 'Vibration')}
+        </div>
+        <div className="card">
+          <div className="setting"><span>Animation speed</span><Seg value={s.animSpeed} onChange={(v) => updateSettings({ animSpeed: v })} options={[{ label: 'Slow', value: 0.5 }, { label: 'Normal', value: 1 }, { label: 'Fast', value: 2 }]} /></div>
+          {tog('reducedMotion', 'Reduce motion', 'Tokens jump instead of hopping')}
+          {tog('showRoute', 'Show route preview')}
+          <div className="setting"><span>Drawings fade after</span><Seg value={s.annotateSeconds} onChange={(v) => updateSettings({ annotateSeconds: v })} options={[{ label: '3s', value: 3 }, { label: '4s', value: 4 }, { label: '6s', value: 6 }]} /></div>
+        </div>
+        <h3 className="section-title">Board theme</h3>
+        <div className="theme-grid">
+          {(Object.keys(THEMES) as BoardTheme[]).map((k) => {
+            const t = THEMES[k];
+            const locked = level < t.unlock;
+            return (
+              <button key={k} className={`theme-pick ${s.boardTheme === k ? 'on' : ''}`} disabled={locked} onClick={() => updateSettings({ boardTheme: k })}>
+                <span className="theme-swatch" style={{ background: `linear-gradient(135deg, ${t.frame}, ${t.frame2})` }}><i style={{ background: t.cell }} /><i style={{ background: t.inner }} /></span>
+                {t.label}{locked && <small>🔒 Lv {t.unlock}</small>}
+              </button>
+            );
+          })}
+        </div>
+        <h3 className="section-title">Token style</h3>
+        <div className="theme-grid">
+          {(Object.keys(TOKEN_STYLES) as TokenStyle[]).map((k) => {
+            const t = TOKEN_STYLES[k];
+            const locked = level < t.unlock;
+            return <button key={k} className={`theme-pick ${s.tokenStyle === k ? 'on' : ''}`} disabled={locked} onClick={() => updateSettings({ tokenStyle: k })}>{t.label}{locked && <small>🔒 Lv {t.unlock}</small>}</button>;
+          })}
+        </div>
+        <div className="card">
+          <div className="setting"><span>Default bot difficulty</span>
+            <select value={s.botLevel} onChange={(e) => updateSettings({ botLevel: e.target.value as BotLevel })}>{BOT_LEVELS.map((b) => <option key={b.level} value={b.level}>{b.label}</option>)}</select>
+          </div>
+          <div className="setting"><span>Default turn timer</span><Seg value={s.turnSeconds} onChange={(v) => updateSettings({ turnSeconds: v })} options={[{ label: 'Off', value: 0 }, { label: '20s', value: 20 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }]} /></div>
+          <div className="setting"><span>Default room privacy</span><Seg value={s.privacy} onChange={(v) => updateSettings({ privacy: v })} options={[{ label: 'Private', value: 'private' as const }, { label: 'Public', value: 'public' as const }]} /></div>
+          <div className="setting"><span>Default player count</span><Seg value={s.playerCount} onChange={(v) => updateSettings({ playerCount: v })} options={[{ label: '2', value: 2 as 2 }, { label: '3', value: 3 as 3 }, { label: '4', value: 4 as 4 }]} /></div>
+          {tog('passDevice', 'Pass-the-device screen', 'Local multiplayer')}
+        </div>
+        <p className="muted tiny center">Dhayam v1.0 · rules engine shared by app and server</p>
+      </div>
+    </div>
+  );
+}
+
+export function HowToPlay({ onBack }: { onBack: () => void }) {
+  const dist = throwDistribution(DEFAULT_RULES);
+  const path = PATHS[0];
+  const stepAt = new Map(path.map((c, i) => [`${c[0]},${c[1]}`, i]));
+  return (
+    <div className="screen">
+      <AppBar title="How to play" onBack={onBack} />
+      <div className="scroll prose">
+        <p><b>Dhayam (தாயம்)</b> is a race game. Each player brings four tokens from their yard onto their home square and walks them round the board, spiralling inwards to the centre. First to bring every token to the centre wins.</p>
+        <h3>The dayakattai</h3>
+        <p>You throw two four-sided brass sticks. Each shows 0, 1, 2 or 3 marks; add them up. Two blanks count as <b>12</b>.</p>
+        <div className="dist">{dist.map((d) => <div key={d.value}><i style={{ height: `${d.p * 300}px` }} /><b>{d.value}</b><small>{Math.round(d.p * 100)}%</small></div>)}</div>
+        <ul>
+          <li><b>1 is “Thayam”.</b> Only a 1 brings a token out of the yard.</li>
+          <li><b>1, 5, 6 and 12 earn another throw.</b> Keep throwing; then use each number on any token.</li>
+          <li>If none of your numbers can be used, your turn passes.</li>
+        </ul>
+        <h3>The route</h3>
+        <p>Go anticlockwise round the outer ring, then clockwise round the second ring, then anticlockwise round the third, and finally into the centre. Numbers show the route from the bottom home:</p>
+        <div className="route-mini">
+          {Array.from({ length: 49 }, (_, i) => {
+            const r = Math.floor(i / 7), c = i % 7;
+            const st = stepAt.get(`${r},${c}`)!;
+            const safe = DEFAULT_RULES.safeSquares.some(([a, b]) => a === r && b === c);
+            return <span key={i} className={`${safe ? 'safe' : ''} ${st === 0 ? 'home' : ''} ${st >= OUTER_LEN ? 'inner' : ''}`}>{st + 1}</span>;
+          })}
+        </div>
+        <h3>Cutting and safe squares</h3>
+        <ul>
+          <li>Land exactly on an opponent to <b>cut</b> it — it goes back to their yard.</li>
+          <li>Squares marked ✕ (the four homes and the four corners of the second ring) are <b>safe</b>: nobody can be cut there, and tokens may share them.</li>
+          <li>Outside safe squares, two of your own tokens can't share a square.</li>
+          <li><b>You must cut at least once before any token may go inside.</b> Until then your tokens keep circling the outer ring (🔒 on your card turns into ⚔️ after your first cut).</li>
+          <li>You need the exact number to reach the centre.</li>
+        </ul>
+        <h3>Saa Boo Three</h3>
+        <p>The first player is picked with the playground hand toss: everyone shows a palm up (🫴) or palm down (🫳). Whoever is the odd one out goes next in the order.</p>
+        <h3>Playing together</h3>
+        <ul>
+          <li>Tap ✏️ to draw on the board — arrows and circles fade after a few seconds and everyone in the room sees them.</li>
+          <li>Tap 🎙 in an online game to talk with the other players.</li>
+        </ul>
+        <p className="muted small">Rules differ between families. The house-rules panel lets a room change only the variants we could find documented sources for — see docs/RULES.md.</p>
+      </div>
+    </div>
+  );
+}
+
+export function signOut() {
+  net.disconnect();
+  void signOutUser();
+}
+
+export { PLAYER_COLORS };

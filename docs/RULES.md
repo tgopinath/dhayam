@@ -1,0 +1,71 @@
+# Dhayam (தாயம்) — rules as implemented, sources and open questions
+
+All rules live in one place: [`src/engine/rules.ts`](../src/engine/rules.ts). The client, the bots and
+the server all import the same engine, so the same state always gives the same legal moves.
+
+## A note on the name "Saa Boo Three"
+
+The brief called the game "Dhayam – Saa Boo Three". **Saa Boo Three is not a board game.** It is the
+Tamil playground hand toss (everyone shows palm or back of the hand; the odd one out is picked) used to
+decide who goes first, who is "it", and so on ([Wikipedia: Saa Boo Three](https://en.wikipedia.org/wiki/Saa_Boo_Three)).
+The app therefore treats the game as **Dhayam / Thayam on the 7×7 board**, and uses Saa Boo Three for its
+real purpose: choosing the starting player (`turnOrder: 'saaBooThree'`, default).
+
+## Reference image
+
+No board image was attached to the brief. The board was built from the documented 7×7 Thayam layout
+(homes at the middle of each side, crossed safe squares, centre goal). If your reference board differs —
+especially which squares carry an ✕ — change `safeSquares` in `rules.ts`; the board, bots and server all
+follow it. The route is generated in [`src/engine/board.ts`](../src/engine/board.ts).
+
+## Sources consulted
+
+| Tag | Source |
+| --- | --- |
+| PO | [playonlinedicegames.com — Thayam (Dayakattai) rules](https://www.playonlinedicegames.com/thayam) |
+| DW | [Wikipedia — Dayakattai](https://en.wikipedia.org/wiki/Dayakattai) |
+| BP | [Board and Pieces — Thayaam](https://sites.google.com/site/boardandpieces/list-of-games/thayaam) |
+| CW | [Wikipedia — Chowka bhara](https://en.wikipedia.org/wiki/Chowka_bhara) (closely related Karnataka game) |
+| SBT | [Wikipedia — Saa Boo Three](https://en.wikipedia.org/wiki/Saa_Boo_Three) |
+
+No single source is a complete, authoritative rulebook, and families play differently. Where sources
+agree, we follow them; where they disagree we picked the most common Tamil Nadu rule **and made it a
+setting**. Each decision is listed below.
+
+## Rules (defaults)
+
+| Rule | Default | Basis | Configurable |
+| --- | --- | --- | --- |
+| Board | 7×7 grid; four homes at the middle of each side; centre is the goal | PO, BP | — |
+| Players | 2–4; with 2 players they sit opposite | PO | room seats |
+| Tokens | 4 each | PO, BP, CW (DW mentions 6/8/12 in long formats) | `tokensPerPlayer` 2 / 4 / 6 |
+| Throw | Two 4-sided dayakattai with faces 0,1,2,3; value = sum; two blanks = 12 → values 1–6 and 12 | PO, DW | `doubleBlankValue` |
+| Entry | Only a **1 ("thayam")** brings a token onto its home square | PO, DW | `entryValues` |
+| Extra throws | 1, 5, 6 and 12 earn another throw; values accumulate and are then spent one by one on any tokens | PO, DW | `bonusValues` |
+| Unusable throws | If no pending value can be used, the turn passes | DW, CW | — |
+| Route | Outer ring anticlockwise → 2nd ring clockwise → 3rd ring anticlockwise → centre (spiral with alternating direction, every square once, 49 steps) | PO/CW (anticlockwise outside, clockwise inside); DW says clockwise | edit `board.ts` |
+| Turn-in point | From the square **one behind your home** into the 2nd ring | PO | — |
+| Capture ("cut") | Land exactly on an opponent on a non-safe square → it returns to its yard | PO, DW, CW | — |
+| Safe squares | The four homes + the four crossed corners of the 2nd ring (8 total, matching PO's count of 8) | PO ("8 safe places"), BP ("corners crossed in the next layer") | `safeSquares` |
+| Sharing squares | Any tokens may share a safe square; your own tokens may not share a plain square | PO | `allowOwnStacking` |
+| Inner gate | A player must cut at least once before any token may enter the inner rings | PO, CW | `captureBeforeInner` |
+| Before cutting | Tokens that reach the gate keep circling the outer ring | CW | `innerGate`: circle / block |
+| Extra throw for a cut | Off | only CW grants it | `captureBonusThrow` |
+| Finish | Exact throw needed to reach the centre | BP, CW, DW | `exactFinish` |
+| Win | First to bring all tokens to the centre | PO, DW, CW | `playUntil`: first / all |
+| Who starts | Saa Boo Three toss; then play passes anticlockwise | SBT | `turnOrder` |
+| Draw | Not in any source. Optional safety valve only | — | `maxTurns` (0 = off) |
+
+## Unresolved assumptions (please confirm with your family's rules)
+
+1. **Safe-square positions.** PO says there are 8 but lists only the homes; BP mentions crossed corners of
+   the second ring. We combined them. Some boards also cross the outer corners.
+2. **Direction.** DW says clockwise; PO and CW say anticlockwise outside and clockwise inside. We use PO/CW.
+3. **Third ring direction.** No source states it. We alternate (anticlockwise), which makes the route a
+   clean spiral that visits every square once.
+4. **Saa Boo Three tie-break with two players left.** SBT's text is unclear; we let the palm go first.
+5. **Pairs/"twins".** BP and CW describe doubled tokens that move at half speed or block. These vary a lot
+   and are **not implemented**; with `allowOwnStacking` on, own tokens simply share a square.
+6. **Throw caps.** No source caps repeated bonus throws (e.g. three 12s), so there is no cap.
+7. **Cowrie-shell variant** (BP/CW: 4 shells, values 1–4 and 8) is not offered, because the brief asked for
+   the dayakattai game and the shell mapping differs between sources.

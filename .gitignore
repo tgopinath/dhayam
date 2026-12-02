@@ -1,0 +1,13 @@
+node_modules
+dist
+data
+.env
+.env.*
+!.env.example
+.vercel
+firebase-service-account*.json
+*-firebase-adminsdk-*.json
+firebase-debug.log
+android/app/build
+ios/App/Pods
+.claude

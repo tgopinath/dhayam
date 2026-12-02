@@ -1,0 +1,65 @@
+rules_version = '2';
+// Dhayam (collections prefixed dhayam_ so the project can be shared with other games).
+//
+// Clients may READ game data; every write that matters (rooms, games, results, ratings, friends,
+// invites, queues) goes through the Vercel /api/game function, which uses firebase-admin and bypasses
+// these rules. The only client writes are:
+//   - your own presence heartbeat (lastSeen) and clearing your quick-match notice
+//   - drawings on the board and WebRTC voice signals, inside a room you are seated in
+// If this project also hosts other games, merge their rules blocks into this file before deploying.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function room(code) { return get(/databases/$(db)/documents/dhayam_rooms/$(code)).data; }
+    function member(code) { return signedIn() && request.auth.uid in room(code).memberIds; }
+
+    match /dhayam_users/{uid} {
+      allow read: if signedIn();
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen', 'matchRoom'])
+        && (!('lastSeen' in request.resource.data) || request.resource.data.lastSeen is int)
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['matchRoom']) || request.resource.data.matchRoom == null);
+
+      match /friends/{other} { allow read: if signedIn() && request.auth.uid == uid; }
+      match /history/{gameId} { allow read: if signedIn() && request.auth.uid == uid; }
+    }
+
+    // Rooms are readable only by the people seated in them (join goes through the API).
+    match /dhayam_rooms/{code} {
+      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
+
+      // Fading board annotations
+      match /strokes/{id} {
+        allow read: if member(code);
+        allow create, update: if member(code)
+          && request.resource.data.from == request.auth.uid
+          && request.resource.data.keys().hasOnly(['from', 'color', 'width', 'pts', 'done', 'at'])
+          && request.resource.data.pts is list && request.resource.data.pts.size() <= 800
+          && request.resource.data.color is string && request.resource.data.color.size() <= 7
+          && request.resource.data.width is number && request.resource.data.at is int;
+        allow delete: if member(code) && resource.data.from == request.auth.uid;
+      }
+
+      // WebRTC offers/answers/ICE for voice chat, only between people in the room's voice list
+      match /signals/{id} {
+        allow create: if member(code)
+          && request.resource.data.from == request.auth.uid
+          && request.auth.uid in room(code).voice
+          && request.resource.data.to in room(code).voice
+          && request.resource.data.keys().hasOnly(['from', 'to', 'data', 'at'])
+          && request.resource.data.data is string && request.resource.data.data.size() <= 12000;
+        allow read, delete: if signedIn() && resource.data.to == request.auth.uid;
+      }
+    }
+
+    match /dhayam_invites/{id} {
+      allow read: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+      allow delete: if signedIn() && resource.data.to == request.auth.uid;
+    }
+
+    match /dhayam_games/{id} {
+      allow read: if signedIn();
+      match /moves/{seq} { allow read: if signedIn(); }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "Dhayam — தாயம்",
+  "short_name": "Dhayam",
+  "description": "The Tamil dayakattai race game on the 7×7 board.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2b0f12",
+  "theme_color": "#2b0f12",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}
