@@ -394,3 +394,44 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 @media (min-width: 980px) { .tray { height: auto; } }
 .btn.google { background: #fff; color: #1f1f1f; border: 0; }
 .btn.google b { color: #4285f4; font-size: 18px; margin-right: 6px; }
+
+/* ── tutorial ── */
+.tut-overlay { align-items: center; padding: calc(10px + var(--safe-top)) 12px calc(10px + var(--safe-bottom)); z-index: 70; }
+.tut { width: 100%; max-width: 560px; max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px 18px 16px; border-radius: 22px;
+  background: linear-gradient(180deg, #3d1519, #22090c); border: 2px solid var(--turmeric); box-shadow: 0 0 0 5px #22090c, 0 0 0 7px rgba(233, 165, 20, 0.55), var(--shadow); animation: pop 0.25s ease; }
+.tut-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tut-title { font-family: var(--display); font-size: 26px; margin: 0; color: var(--cream); line-height: 1.15; }
+.tut-art { border: 1px solid rgba(233, 165, 20, 0.35); border-radius: 16px; background: rgba(0, 0, 0, 0.25); padding: 10px; display: grid; place-items: center; min-height: 230px; animation: fadein 0.3s ease; }
+.tut-board { width: min(100%, 300px); display: block; }
+.tut-label { font-family: var(--font); font-weight: 800; font-size: 14px; paint-order: stroke; stroke: #2b0f12; stroke-width: 4px; stroke-linejoin: round; }
+.tut-big { font-family: var(--display); font-weight: 800; font-size: 26px; fill: #2b1306; }
+.tut-small { font-family: var(--font); font-weight: 800; font-size: 11px; fill: #2b1306; }
+.tut-pulse { animation: halo 1.2s ease-in-out infinite; }
+.tut-body p { margin: 0 0 8px; line-height: 1.5; font-size: 15.5px; color: var(--cream-2); }
+.tut-dots { display: flex; justify-content: center; gap: 4px; }
+.tut-dots button { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; }
+.tut-dots button::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.22); transition: all 0.2s; }
+.tut-dots button.on::after { background: var(--turmeric-2); width: 10px; height: 10px; }
+.tut-nav { display: flex; justify-content: space-between; gap: 10px; }
+.tut-nav .btn { min-width: 96px; }
+.tut-dice { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 360px; }
+.tut-dice-row { display: grid; grid-template-columns: auto 44px 1fr; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; opacity: 0.45; transition: all 0.3s; }
+.tut-dice-row.on { opacity: 1; background: rgba(233, 165, 20, 0.14); }
+.tut-dice-row b { font-family: var(--display); font-size: 26px; text-align: center; }
+.tut-dice-row b.bonus { color: var(--turmeric-2); }
+.tut-dice-row span { font-size: 14px; color: var(--cream-2); }
+.tut-bars { display: flex; flex-direction: column; gap: 4px; }
+.kattai.sm { width: 58px; height: 17px; }
+.kattai.sm .kattai-pip { width: 7px; height: 7px; }
+.kattai.sm .kattai-face { gap: 7px; }
+.kattai.sm .kattai-blank { width: 32px; }
+.tut-bonus { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; }
+.tut-chips { display: flex; gap: 8px; min-height: 40px; }
+.tut-chips .pv { min-width: 40px; height: 40px; font-size: 20px; border-radius: 12px; }
+.tut-steps { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 330px; }
+.tut-steps span { padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); opacity: 0.35; transition: opacity 0.3s; font-size: 14.5px; }
+.tut-steps span.on { opacity: 1; }
+.tut-steps b { color: var(--turmeric-2); }
+.tut-cta { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: var(--radius); background: linear-gradient(120deg, rgba(233, 165, 20, 0.22), rgba(122, 28, 43, 0.4)); border: 1px solid rgba(233, 165, 20, 0.4); text-align: left; width: 100%; }
+.tut-cta span:first-child { font-size: 30px; }
+@media (max-height: 700px) { .tut-art { min-height: 0; } .tut-board { width: min(100%, 230px); } .tut-title { font-size: 22px; } }

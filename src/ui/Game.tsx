@@ -10,6 +10,7 @@ import { voice } from './voice';
 import { haptic, sfx } from './sound';
 import { pushLocalHistory, updateSettings, useSettings } from './store';
 import { Icon } from './icons';
+import { Tutorial } from './Tutorial';
 
 interface Toast { id: number; text: string; tone: 'info' | 'good' | 'bad' }
 interface Bubble { id: number; seat: number; text: string }
@@ -33,6 +34,7 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [rollKey, setRollKey] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [howTo, setHowTo] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [pen, setPen] = useState(false);
   const [intro, setIntro] = useState(state.saaBoo.length > 0 && state.seq === 0);
@@ -134,8 +136,8 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
   }, [room?.turnDeadline]);
 
   useEffect(() => {
-    controller.pause(paused || intro || passTo !== null);
-  }, [paused, intro, passTo]);
+    controller.pause(paused || howTo || intro || passTo !== null);
+  }, [paused, howTo, intro, passTo]);
   useEffect(() => () => voice.leave(), []);
 
   useEffect(() => {
@@ -218,7 +220,7 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
                 {isTurn && secondsLeft !== null && <svg className="timer-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" style={{ strokeDashoffset: 126 - (126 * secondsLeft) / (room!.settings.turnSeconds || 1) }} /></svg>}
               </div>
               <div className="pmeta">
-                <span className="pname">{p.name}{mySeats.includes(p.seat) && humansHere === 1 ? ' (you)' : ''}</span>
+                <span className="pname">{p.name}{mySeats.includes(p.seat) && humansHere === 1 && p.name !== 'You' ? ' (you)' : ''}</span>
                 <span className="pstats">
                   🏠{homeCount(p.seat)} · ♟{onBoard(p.seat)} {state.rules.captureBeforeInner && <span title={p.hasCaptured ? 'Has cut — may go inside' : 'Must cut before going inside'}>{p.hasCaptured ? '⚔️' : '🔒'}</span>}
                   {p.kind === 'bot' && <span className="tag">{p.botLevel}</span>}
@@ -269,6 +271,8 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
         </button>
       </footer>
 
+      {howTo && <Tutorial onClose={() => setHowTo(false)} />}
+
       {intro && <SaaBooIntro state={state} onDone={() => setIntro(false)} />}
 
       {passTo !== null && !intro && (
@@ -302,6 +306,7 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
             <h2>{mode === 'online' ? 'Menu' : 'Paused'}</h2>
             {mode === 'online' && <p className="muted">Online games keep running while this menu is open.</p>}
             <button className="btn primary" onClick={() => setPaused(false)}>Resume</button>
+            <button className="btn" onClick={() => { setPaused(false); setHowTo(true); }}>🎓 How to play</button>
             <div className="row">
               <button className="chip big" onClick={() => updateSettings({ music: !settings.music })}>{settings.music ? '🎵 Music on' : '🎵 Music off'}</button>
               <button className="chip big" onClick={() => updateSettings({ animSpeed: settings.animSpeed >= 2 ? 0.5 : settings.animSpeed * 2 })}>⏩ Speed ×{settings.animSpeed}</button>

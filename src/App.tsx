@@ -9,6 +9,7 @@ import { getSettings, useSettings } from './ui/store';
 import { LocalController, OnlineController, type GameController } from './ui/controllers';
 import { Game } from './ui/Game';
 import { Icon } from './ui/icons';
+import { Tutorial, markTutorialSeen, tutorialSeen } from './ui/Tutorial';
 import {
   AVATARS, BotSetup, Friends, FriendsRoom, History, Home, HowToPlay, Leaderboard, LocalSetup, Lobby, Profile, QuickMatch, SettingsScreen, Splash, Welcome, signOut,
 } from './ui/screens';
@@ -41,6 +42,7 @@ export default function App() {
   const [user, setUser] = useState<PublicUser | null>(null);
   const [local, setLocal] = useState<{ c: GameController; mode: 'local' | 'bots'; again: () => void; id: number } | null>(null);
   const [online, setOnline] = useState<OnlineController | null>(null);
+  const [tutorial, setTutorial] = useState(false);
   const [invite, setInvite] = useState<Extract<ServerMsg, { t: 'invite' }> | null>(null);
   const pendingCode = useRef<string | null>(new URLSearchParams(location.search).get('room')?.toUpperCase() ?? null);
 
@@ -130,13 +132,13 @@ export default function App() {
     }
     switch (screen) {
       case 'splash': return <Splash />;
-      case 'welcome': return <Welcome onDone={(u) => { setUser(u); net.connect(); history.replaceState({ s: 'home' }, ''); setScreen('home'); }} onOffline={() => { history.replaceState({ s: 'home' }, ''); setScreen('home'); }} />;
+      case 'welcome': return <Welcome onDone={(u) => { setUser(u); net.connect(); history.replaceState({ s: 'home' }, ''); setScreen('home'); if (!tutorialSeen()) setTutorial(true); }} onOffline={() => { history.replaceState({ s: 'home' }, ''); setScreen('home'); if (!tutorialSeen()) setTutorial(true); }} />;
       case 'friends': return <Friends me={me} />;
       case 'ranks': return <Leaderboard me={me} />;
       case 'profile': return <Profile me={me} go={go} onUser={(u) => setUser(u)} onSignOut={() => { signOut(); setUser(null); history.replaceState({ s: 'welcome' }, ''); setScreen('welcome'); }} />;
       case 'settings': return <SettingsScreen me={me} onBack={back} />;
       case 'history': return <History me={me} onBack={back} />;
-      case 'howto': return <HowToPlay onBack={back} />;
+      case 'howto': return <HowToPlay onBack={back} onTutorial={() => setTutorial(true)} />;
       case 'friends-room': return <FriendsRoom onBack={back} />;
       case 'quick': return <QuickMatch onBack={back} />;
       case 'bots':
@@ -170,6 +172,19 @@ export default function App() {
             </button>
           ))}
         </nav>
+      )}
+      {tutorial && (
+        <Tutorial
+          onClose={() => { markTutorialSeen(); setTutorial(false); }}
+          onPractice={() => {
+            markTutorialSeen();
+            setTutorial(false);
+            startLocal([
+              { id: 'me', name: me?.username ?? 'You', avatar: me?.avatar ?? AVATARS[0], kind: 'human' },
+              { id: 'bot0', name: BOT_NAMES[0], avatar: BOT_AVATARS[0], kind: 'bot', botLevel: 'beginner' },
+            ], { tokensPerPlayer: 2 }, 'bots');
+          }}
+        />
       )}
       {invite && (
         <div className="invite-pop">

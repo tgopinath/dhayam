@@ -819,7 +819,7 @@ export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: 
   );
 }
 
-export function HowToPlay({ onBack }: { onBack: () => void }) {
+export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutorial: () => void }) {
   const dist = throwDistribution(DEFAULT_RULES);
   const path = PATHS[0];
   const stepAt = new Map(path.map((c, i) => [`${c[0]},${c[1]}`, i]));
@@ -827,6 +827,7 @@ export function HowToPlay({ onBack }: { onBack: () => void }) {
     <div className="screen">
       <AppBar title="How to play" onBack={onBack} />
       <div className="scroll prose">
+        <button className="tut-cta" onClick={onTutorial}><span>🎓</span><span className="grow"><b>Step-by-step tutorial</b><span className="muted tiny block">8 short steps with pictures of the board</span></span><span className="chip primary">Start</span></button>
         <p><b>Dhayam (தாயம்)</b> is a race game. Each player brings four tokens from their yard onto their home square and walks them round the board, spiralling inwards to the centre. First to bring every token to the centre wins.</p>
         <h3>The dayakattai</h3>
         <p>You throw two four-sided brass sticks. Each shows 0, 1, 2 or 3 marks; add them up. Two blanks count as <b>12</b>.</p>
