@@ -98,8 +98,10 @@ function Token({ color, style, x, y, glow, selected, dim, label }: { color: stri
   const r = 22;
   return (
     <g className={`token ${glow ? 'glow' : ''} ${selected ? 'sel' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, opacity: dim ? 0.55 : 1 }}>
-      {glow && <circle r={r + 9} className="token-halo" stroke={color} />}
-      <ellipse cx={2} cy={6} rx={r} ry={r * 0.7} fill="rgba(0,0,0,.28)" />
+      {glow && <circle r={r + 10} className="token-halo" stroke={color} fill={color} fillOpacity={0.12} />}
+      {glow && <circle r={r + 13} className="token-halo" stroke="#fff8e6" strokeWidth={1.5} />}
+      <ellipse cx={2} cy={9} rx={r + 4} ry={r * 0.62} fill="url(#tokShadow)" />
+      <g key={`${x},${y}`} className="tok-body">
       {style === 'shell' ? (
         <g>
           <ellipse rx={r} ry={r * 0.78} fill={color} stroke="#2b120b" strokeWidth={2} />
@@ -117,17 +119,23 @@ function Token({ color, style, x, y, glow, selected, dim, label }: { color: stri
       ) : style === 'brass' ? (
         <g>
           <circle r={r} fill="url(#brass)" stroke="#5e3b19" strokeWidth={2} />
+          <circle r={r * 0.8} fill="none" stroke="#7a5410" strokeWidth={1} opacity={0.6} />
           <circle r={r * 0.62} fill={color} stroke="#2b120b" strokeWidth={1.5} />
+          <circle r={r * 0.62} fill="url(#tokShade)" />
           <circle r={r * 0.22} fill="url(#brass)" />
         </g>
       ) : (
         <g>
           <circle r={r} fill={color} stroke="#2b120b" strokeWidth={2.2} />
-          <circle r={r * 0.68} fill="none" stroke="rgba(255,255,255,.55)" strokeWidth={2} />
-          <circle r={r * 0.3} fill="rgba(255,255,255,.25)" />
-          <ellipse cx={-7} cy={-9} rx={6} ry={4} fill="rgba(255,255,255,.55)" />
+          <circle r={r - 1.5} fill="url(#tokShade)" />
+          <circle r={r * 0.68} fill="none" stroke="rgba(255,255,255,.5)" strokeWidth={2} />
+          <circle r={r * 0.68 - 2} fill="none" stroke="rgba(0,0,0,.18)" strokeWidth={1.2} />
+          <circle r={r * 0.3} fill="rgba(255,255,255,.22)" />
+          <circle r={r - 1.5} fill="url(#tokShine)" />
         </g>
       )}
+      {style !== 'classic' && <ellipse rx={r * 0.95} ry={r * 0.8} fill="url(#tokShine)" pointerEvents="none" />}
+      </g>
       {selected && <circle r={r + 4} fill="none" stroke="#fff8e6" strokeWidth={3} strokeDasharray="6 5" className="spin" />}
       {label && <text y={5} textAnchor="middle" className="token-label">{label}</text>}
     </g>
@@ -248,7 +256,7 @@ export const Board = memo(function Board(p: Props) {
   };
 
   return (
-    <svg className="board" viewBox={`${BOARD_VIEW.x} ${BOARD_VIEW.y} ${BOARD_VIEW.size} ${BOARD_VIEW.size}`} role="img" aria-label="Dhayam 7 by 7 board">
+    <svg className={`board ${bursts.length && !p.reducedMotion ? 'jolt' : ''}`} viewBox={`${BOARD_VIEW.x} ${BOARD_VIEW.y} ${BOARD_VIEW.size} ${BOARD_VIEW.size}`} role="img" aria-label="Dhayam 7 by 7 board">
       <defs>
         <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor={t.frame} />
@@ -259,28 +267,77 @@ export const Board = memo(function Board(p: Props) {
           <stop offset=".45" stopColor="#d9a520" />
           <stop offset="1" stopColor="#7a5410" />
         </radialGradient>
-        <pattern id="grain" width="28" height="28" patternUnits="userSpaceOnUse">
-          <path d="M0 14 Q 7 10 14 14 T 28 14" stroke="rgba(255,255,255,.05)" fill="none" />
+        <pattern id="grain" width="56" height="34" patternUnits="userSpaceOnUse">
+          <path d="M0 9 Q 14 4 28 9 T 56 9" stroke="rgba(255,255,255,.055)" strokeWidth={1.4} fill="none" />
+          <path d="M0 22 Q 14 27 28 22 T 56 22" stroke="rgba(0,0,0,.12)" strokeWidth={2} fill="none" />
+          <path d="M0 29 Q 18 26 34 30 T 56 29" stroke="rgba(255,255,255,.03)" fill="none" />
         </pattern>
+        <radialGradient id="frameVignette" cx="50%" cy="45%" r="70%">
+          <stop offset=".6" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity=".38" />
+        </radialGradient>
+        <linearGradient id="bevel" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity=".22" />
+          <stop offset=".5" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity=".35" />
+        </linearGradient>
+        <linearGradient id="cellHi" x1="0" y1="0" x2="0.35" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity=".38" />
+          <stop offset=".45" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="#5a2a10" stopOpacity=".12" />
+        </linearGradient>
+        <radialGradient id="tokShine" cx="34%" cy="28%" r="62%">
+          <stop offset="0" stopColor="#fff" stopOpacity=".75" />
+          <stop offset=".35" stopColor="#fff" stopOpacity=".12" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="tokShade" cx="40%" cy="35%" r="70%">
+          <stop offset=".55" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity=".38" />
+        </radialGradient>
+        <radialGradient id="tokShadow">
+          <stop offset="0" stopColor="#000" stopOpacity=".45" />
+          <stop offset=".6" stopColor="#000" stopOpacity=".2" />
+          <stop offset="1" stopColor="#000" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="goalGlow">
+          <stop offset="0" stopColor={t.mark} stopOpacity=".32" />
+          <stop offset="1" stopColor={t.mark} stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="inlay" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#f6d57a" />
+          <stop offset=".5" stopColor="#b8862a" />
+          <stop offset="1" stopColor="#f0c860" />
+        </linearGradient>
       </defs>
       <g transform={`rotate(${rot} ${(N * S) / 2} ${(N * S) / 2})`}>
         <rect x={-M + 6} y={-M + 6} width={N * S + 2 * M - 12} height={N * S + 2 * M - 12} rx={36} fill="url(#wood)" />
         <rect x={-M + 6} y={-M + 6} width={N * S + 2 * M - 12} height={N * S + 2 * M - 12} rx={36} fill="url(#grain)" />
+        <rect x={-M + 6} y={-M + 6} width={N * S + 2 * M - 12} height={N * S + 2 * M - 12} rx={36} fill="url(#frameVignette)" />
+        <rect x={-M + 7.5} y={-M + 7.5} width={N * S + 2 * M - 15} height={N * S + 2 * M - 15} rx={35} fill="none" stroke="url(#bevel)" strokeWidth={3} />
+        <rect x={-M + 18} y={-M + 18} width={N * S + 2 * M - 36} height={N * S + 2 * M - 36} rx={26} fill="none" stroke="url(#inlay)" strokeWidth={1.6} opacity={0.4} strokeDasharray="1 7" strokeLinecap="round" />
         {/* yard trays */}
         {[0, 1, 2, 3].map((side) => {
           const color = sideColor.get(side);
           if (!color) return null;
           const horiz = side % 2 === 0;
           const c = yardPos(side, 0, 1);
-          return <rect key={side} x={c.x - (horiz ? 130 : 34)} y={c.y - (horiz ? 34 : 130)} width={horiz ? 260 : 68} height={horiz ? 68 : 260} rx={34} fill="rgba(0,0,0,.25)" stroke={color} strokeWidth={side === turnSide ? 4 : 1.5} className={side === turnSide ? 'tray-active' : ''} />;
+          return <rect key={side} x={c.x - (horiz ? 130 : 34)} y={c.y - (horiz ? 34 : 130)} width={horiz ? 260 : 68} height={horiz ? 68 : 260} rx={34} fill="rgba(0,0,0,.3)" stroke={color} strokeWidth={side === turnSide ? 4 : 1.5} className={side === turnSide ? 'tray-active' : ''} />;
         })}
+        <rect x={-10} y={-2} width={N * S + 20} height={N * S + 20} rx={14} fill="rgba(0,0,0,.35)" />
         <rect x={-6} y={-6} width={N * S + 12} height={N * S + 12} rx={10} fill={t.line} />
+        <rect x={-6} y={-6} width={N * S + 12} height={N * S + 12} rx={10} fill="none" stroke="url(#inlay)" strokeWidth={2.5} opacity={0.75} />
         {Array.from({ length: N * N }, (_, i) => {
           const r = Math.floor(i / N), c = i % N;
           const ring = ringOf([r, c]);
           const homeSide = [0, 1, 2, 3].find((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
           const fill = homeSide !== undefined && sideColor.get(homeSide) ? sideColor.get(homeSide)! : ring === 0 ? ((r + c) % 2 ? t.cell : t.cell2) : ring === 3 ? t.inner : ring === 1 ? t.cell2 : t.inner;
-          return <rect key={i} x={c * S + 2} y={r * S + 2} width={S - 4} height={S - 4} rx={8} fill={fill} opacity={homeSide !== undefined ? 0.88 : 1} />;
+          return (
+            <g key={i}>
+              <rect x={c * S + 2} y={r * S + 2} width={S - 4} height={S - 4} rx={8} fill={fill} opacity={homeSide !== undefined ? 0.9 : 1} />
+              <rect x={c * S + 2} y={r * S + 2} width={S - 4} height={S - 4} rx={8} fill="url(#cellHi)" />
+            </g>
+          );
         })}
         {/* inner rings border */}
         <rect x={S - 2} y={S - 2} width={5 * S + 4} height={5 * S + 4} fill="none" stroke={t.line} strokeWidth={5} rx={6} opacity={0.7} />
@@ -292,10 +349,13 @@ export const Board = memo(function Board(p: Props) {
         })}
         {/* centre — the goal */}
         <g transform={`translate(${centerOf(CENTER).x} ${centerOf(CENTER).y})`}>
+          <circle r={48} fill="url(#goalGlow)" />
+          {Array.from({ length: 16 }, (_, i) => <circle key={i} cx={Math.cos((i / 16) * Math.PI * 2) * 40} cy={Math.sin((i / 16) * Math.PI * 2) * 40} r={2.2} fill={t.mark} opacity={0.45} />)}
           {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
             <ellipse key={a} rx={9} ry={36} fill={t.mark} opacity={0.22} transform={`rotate(${a}) translate(0 -18)`} />
           ))}
-          <circle r={13} fill={t.mark} opacity={0.5} />
+          <circle r={13} fill={t.mark} opacity={0.55} />
+          <circle r={6} fill="#fff8e6" opacity={0.55} />
         </g>
         {route && <polyline points={route.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#fff8e6" strokeWidth={5} strokeDasharray="2 12" strokeLinecap="round" opacity={0.8} />}
         {targets.map((m) => {
@@ -303,7 +363,8 @@ export const Board = memo(function Board(p: Props) {
           const pt = centerOf(m.to === FINISH_STEP ? CENTER : cellOf(side, m.to));
           return (
             <g key={`${m.value}-${m.to}`} className="target" onClick={() => p.onMove({ ...m, tokenId: selTok!.id })} transform={`translate(${pt.x} ${pt.y})`} style={{ cursor: 'pointer' }}>
-              <circle r={36} fill={m.capture.length ? 'rgba(192,57,43,.35)' : 'rgba(255,248,230,.4)'} stroke={m.capture.length ? '#c0392b' : '#fff8e6'} strokeWidth={3} className="pulse" />
+              <circle r={42} fill="none" stroke={m.capture.length ? '#c0392b' : '#fff8e6'} strokeWidth={2} opacity={0.5} className="target-ring" />
+              <circle r={36} fill={m.capture.length ? 'rgba(192,57,43,.35)' : 'rgba(255,248,230,.45)'} stroke={m.capture.length ? '#c0392b' : '#fff8e6'} strokeWidth={3} className="pulse" />
               <text y={9} textAnchor="middle" className="target-label">{m.value}</text>
             </g>
           );
@@ -312,6 +373,11 @@ export const Board = memo(function Board(p: Props) {
           <g key={b.id} transform={`translate(${b.x} ${b.y})`} className="burst">
             <circle r={20} fill="none" stroke="#ffcf4a" strokeWidth={6} />
             {[0, 60, 120, 180, 240, 300].map((a) => <line key={a} x1={0} y1={-26} x2={0} y2={-44} stroke="#c0392b" strokeWidth={5} strokeLinecap="round" transform={`rotate(${a})`} />)}
+            {!p.reducedMotion && Array.from({ length: 10 }, (_, i) => (
+              <g key={`s${i}`} transform={`rotate(${i * 36 + 18})`}>
+                <circle cy={-18} r={i % 2 ? 4 : 5.5} fill={i % 3 ? '#ffcf4a' : '#fff8e6'} className="spark" style={{ animationDelay: `${(i % 3) * 30}ms` }} />
+              </g>
+            ))}
           </g>
         ))}
         {placed.map((pl) => {
