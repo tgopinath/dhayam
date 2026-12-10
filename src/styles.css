@@ -505,3 +505,5 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .board-pick button:active { transform: scale(.97); }
 .board-pick button.on { border-color: #f6c343; background: rgba(246,195,67,.12); }
 .board-pick button:disabled { opacity: .6; cursor: default; }
+
+.tut-boardswitch { align-self: center; margin: 4px auto 0; }

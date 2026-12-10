@@ -176,13 +176,13 @@ export default function App() {
       {tutorial && (
         <Tutorial
           onClose={() => { markTutorialSeen(); setTutorial(false); }}
-          onPractice={() => {
+          onPractice={(board) => {
             markTutorialSeen();
             setTutorial(false);
             startLocal([
               { id: 'me', name: me?.username ?? 'You', avatar: me?.avatar ?? AVATARS[0], kind: 'human' },
               { id: 'bot0', name: BOT_NAMES[0], avatar: BOT_AVATARS[0], kind: 'bot', botLevel: 'beginner' },
-            ], { tokensPerPlayer: 2 }, 'bots');
+            ], { tokensPerPlayer: 2, board }, 'bots');
           }}
         />
       )}

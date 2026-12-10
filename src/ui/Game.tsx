@@ -271,7 +271,7 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
         </button>
       </footer>
 
-      {howTo && <Tutorial onClose={() => setHowTo(false)} />}
+      {howTo && <Tutorial board={state.rules.board} onClose={() => setHowTo(false)} />}
 
       {intro && <SaaBooIntro state={state} onDone={() => setIntro(false)} />}
 
