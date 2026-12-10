@@ -498,3 +498,10 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 }
 @media (max-width: 360px) { .kattai { width: 56px; } .throw-btn { min-width: 76px; } }
 .throw-btn:disabled { text-shadow: none; }
+
+/* board picker */
+.board-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 12px 12px; }
+.board-pick button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px; border-radius: 14px; border: 2px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: inherit; font: inherit; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, transform .1s; }
+.board-pick button:active { transform: scale(.97); }
+.board-pick button.on { border-color: #f6c343; background: rgba(246,195,67,.12); }
+.board-pick button:disabled { opacity: .6; cursor: default; }

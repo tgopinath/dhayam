@@ -1,19 +1,17 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { CENTER, FINISH_STEP, N, OUTER_LEN, PATHS, cellOf, isSafe, ringOf, targetStep, type Cell, type GameEvent, type GameState, type Move } from '../engine';
+import { FINISH_STEP, cellOf, geometry, isSafe, ringOf, targetStep, type Cell, type GameEvent, type GameState, type Move } from '../engine';
 import { THEMES, type BoardTheme, type TokenStyle } from './store';
 import { sfx } from './sound';
 
-const S = 100; // cell size in SVG units
+const W = 700; // board grid width in SVG units (both layouts)
 const M = 92; // margin around the grid for the yards
-export const BOARD_VIEW = { x: -M, y: -M, size: N * S + 2 * M };
-
-const centerOf = ([r, c]: Cell) => ({ x: c * S + S / 2, y: r * S + S / 2 });
+export const BOARD_VIEW = { x: -M, y: -M, size: W + 2 * M };
 
 function yardPos(side: number, i: number, count: number) {
   const spread = 56;
   const off = (i - (count - 1) / 2) * spread;
-  const mid = (N * S) / 2;
-  const out = N * S + M / 2 - 4;
+  const mid = W / 2;
+  const out = W + M / 2 - 4;
   switch (side) {
     case 0: return { x: mid + off, y: out };
     case 1: return { x: out, y: mid - off };
@@ -66,7 +64,7 @@ function useAnimatedSteps(state: GameState, speed: number, reduced: boolean) {
         // forward one square (wrapping round the outer ring for the "keep circling" rule)
         moving = true;
         changed = true;
-        cur[id] = have === OUTER_LEN - 1 && want < have ? 0 : have + 1;
+        cur[id] = have === geometry(state.rules.board).outerLen - 1 && want < have ? 0 : have + 1;
       }
       for (const id of Object.keys(target)) {
         const want = target[id];
@@ -94,10 +92,10 @@ function useAnimatedSteps(state: GameState, speed: number, reduced: boolean) {
   return shown;
 }
 
-function Token({ color, style, x, y, glow, selected, dim, label }: { color: string; style: TokenStyle; x: number; y: number; glow: boolean; selected: boolean; dim: boolean; label?: string }) {
+function Token({ color, style, x, y, glow, selected, dim, label, scale = 1 }: { color: string; style: TokenStyle; x: number; y: number; glow: boolean; selected: boolean; dim: boolean; label?: string; scale?: number }) {
   const r = 22;
   return (
-    <g className={`token ${glow ? 'glow' : ''} ${selected ? 'sel' : ''}`} style={{ transform: `translate(${x}px, ${y}px)`, opacity: dim ? 0.55 : 1 }}>
+    <g className={`token ${glow ? 'glow' : ''} ${selected ? 'sel' : ''}`} style={{ transform: `translate(${x}px, ${y}px) scale(${scale})`, opacity: dim ? 0.55 : 1 }}>
       {glow && <circle r={r + 10} className="token-halo" stroke={color} fill={color} fillOpacity={0.12} />}
       {glow && <circle r={r + 13} className="token-halo" stroke="#fff8e6" strokeWidth={1.5} />}
       <ellipse cx={2} cy={9} rx={r + 4} ry={r * 0.62} fill="url(#tokShadow)" />
@@ -142,8 +140,7 @@ function Token({ color, style, x, y, glow, selected, dim, label }: { color: stri
   );
 }
 
-function SafeMark({ x, y, color }: { x: number; y: number; color: string }) {
-  const k = 30;
+function SafeMark({ x, y, color, k = 30 }: { x: number; y: number; color: string; k?: number }) {
   return (
     <g transform={`translate(${x} ${y})`} stroke={color} strokeWidth={3.5} strokeLinecap="round" opacity={0.85}>
       <line x1={-k} y1={-k} x2={k} y2={k} />
@@ -157,6 +154,14 @@ export const Board = memo(function Board(p: Props) {
   const t = THEMES[p.theme];
   const { state } = p;
   const shown = useAnimatedSteps(state, p.speed, p.reducedMotion);
+  const g = geometry(state.rules.board);
+  const plus = g.kind === 'plus';
+  const S = W / g.size; // cell size
+  const k = S / 100; // marker scale
+  const tk = plus ? 0.74 : 1; // token scale
+  const CENTER = g.center;
+  const PATHS = g.paths;
+  const centerOf = ([r, c]: Cell) => ({ x: c * S + S / 2, y: r * S + S / 2 });
   const turnSeat = state.turn.seat;
   const turnSide = state.players[turnSeat].side;
   const sideColor = useMemo(() => {
@@ -172,7 +177,7 @@ export const Board = memo(function Board(p: Props) {
     if (!cap) return;
     const tok = state.tokens.find((x) => x.id === cap.tokenId);
     if (!tok || tok.step < 0) return;
-    const c = centerOf(cellOf(state.players[tok.seat].side, tok.step));
+    const c = centerOf(cellOf(state.players[tok.seat].side, tok.step, state.rules.board));
     const id = Date.now();
     const delay = p.reducedMotion ? 0 : 150 * Math.max(1, (cap as any).steps ?? 3) / p.speed;
     const t1 = setTimeout(() => setBursts((b) => [...b, { id, ...c }]), delay);
@@ -206,7 +211,7 @@ export const Board = memo(function Board(p: Props) {
       placed.push({ id: tok.id, seat: tok.seat, step, ...pos });
       continue;
     }
-    const cell = step === FINISH_STEP ? CENTER : cellOf(side, step);
+    const cell = step === FINISH_STEP ? CENTER : cellOf(side, step, state.rules.board);
     const k = `${cell[0]},${cell[1]}`;
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k)!.push(tok.id);
@@ -214,18 +219,18 @@ export const Board = memo(function Board(p: Props) {
   }
   for (const pl of placed) {
     if (pl.step < 0) continue;
-    const cell = pl.step === FINISH_STEP ? CENTER : cellOf(state.players[pl.seat].side, pl.step);
-    const g = groups.get(`${cell[0]},${cell[1]}`)!;
-    const offs = STACK_OFFSETS[Math.min(4, g.length) - 1];
-    const i = g.indexOf(pl.id);
+    const cell = pl.step === FINISH_STEP ? CENTER : cellOf(state.players[pl.seat].side, pl.step, state.rules.board);
+    const grp = groups.get(`${cell[0]},${cell[1]}`)!;
+    const offs = STACK_OFFSETS[Math.min(4, grp.length) - 1];
+    const i = grp.indexOf(pl.id);
     if (pl.step === FINISH_STEP) {
-      const ang = (i / Math.max(1, g.length)) * Math.PI * 2;
-      const rr = g.length > 1 ? 26 : 0;
+      const ang = (i / Math.max(1, grp.length)) * Math.PI * 2;
+      const rr = grp.length > 1 ? (plus ? 44 : 26) : 0;
       pl.x += Math.cos(ang) * rr;
       pl.y += Math.sin(ang) * rr;
     } else if (i < offs.length) {
-      pl.x += offs[i][0];
-      pl.y += offs[i][1];
+      pl.x += offs[i][0] * tk;
+      pl.y += offs[i][1] * tk;
     }
   }
   // draw selected on top
@@ -240,7 +245,7 @@ export const Board = memo(function Board(p: Props) {
           const s2 = targetStep(state, selTok, v);
           if (s2 !== null) steps.push(s2);
         }
-        return steps.map((st) => centerOf(st === FINISH_STEP ? CENTER : cellOf(side, st)));
+        return steps.map((st) => centerOf(st === FINISH_STEP ? CENTER : cellOf(side, st, state.rules.board)));
       })()
     : null;
 
@@ -256,7 +261,7 @@ export const Board = memo(function Board(p: Props) {
   };
 
   return (
-    <svg className={`board ${bursts.length && !p.reducedMotion ? 'jolt' : ''}`} viewBox={`${BOARD_VIEW.x} ${BOARD_VIEW.y} ${BOARD_VIEW.size} ${BOARD_VIEW.size}`} role="img" aria-label="Dhayam 7 by 7 board">
+    <svg className={`board ${bursts.length && !p.reducedMotion ? 'jolt' : ''}`} viewBox={`${BOARD_VIEW.x} ${BOARD_VIEW.y} ${BOARD_VIEW.size} ${BOARD_VIEW.size}`} role="img" aria-label={plus ? "Dhayam plus-shaped board" : "Dhayam 7 by 7 board"}>
       <defs>
         <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor={t.frame} />
@@ -310,12 +315,12 @@ export const Board = memo(function Board(p: Props) {
           <stop offset="1" stopColor="#f0c860" />
         </linearGradient>
       </defs>
-      <g transform={`rotate(${rot} ${(N * S) / 2} ${(N * S) / 2})`}>
-        <rect x={-M + 6} y={-M + 6} width={N * S + 2 * M - 12} height={N * S + 2 * M - 12} rx={36} fill="url(#wood)" />
-        <rect x={-M + 6} y={-M + 6} width={N * S + 2 * M - 12} height={N * S + 2 * M - 12} rx={36} fill="url(#grain)" />
-        <rect x={-M + 6} y={-M + 6} width={N * S + 2 * M - 12} height={N * S + 2 * M - 12} rx={36} fill="url(#frameVignette)" />
-        <rect x={-M + 7.5} y={-M + 7.5} width={N * S + 2 * M - 15} height={N * S + 2 * M - 15} rx={35} fill="none" stroke="url(#bevel)" strokeWidth={3} />
-        <rect x={-M + 18} y={-M + 18} width={N * S + 2 * M - 36} height={N * S + 2 * M - 36} rx={26} fill="none" stroke="url(#inlay)" strokeWidth={1.6} opacity={0.4} strokeDasharray="1 7" strokeLinecap="round" />
+      <g transform={`rotate(${rot} ${W / 2} ${W / 2})`}>
+        <rect x={-M + 6} y={-M + 6} width={W + 2 * M - 12} height={W + 2 * M - 12} rx={36} fill="url(#wood)" />
+        <rect x={-M + 6} y={-M + 6} width={W + 2 * M - 12} height={W + 2 * M - 12} rx={36} fill="url(#grain)" />
+        <rect x={-M + 6} y={-M + 6} width={W + 2 * M - 12} height={W + 2 * M - 12} rx={36} fill="url(#frameVignette)" />
+        <rect x={-M + 7.5} y={-M + 7.5} width={W + 2 * M - 15} height={W + 2 * M - 15} rx={35} fill="none" stroke="url(#bevel)" strokeWidth={3} />
+        <rect x={-M + 18} y={-M + 18} width={W + 2 * M - 36} height={W + 2 * M - 36} rx={26} fill="none" stroke="url(#inlay)" strokeWidth={1.6} opacity={0.4} strokeDasharray="1 7" strokeLinecap="round" />
         {/* yard trays */}
         {[0, 1, 2, 3].map((side) => {
           const color = sideColor.get(side);
@@ -324,11 +329,46 @@ export const Board = memo(function Board(p: Props) {
           const c = yardPos(side, 0, 1);
           return <rect key={side} x={c.x - (horiz ? 130 : 34)} y={c.y - (horiz ? 34 : 130)} width={horiz ? 260 : 68} height={horiz ? 68 : 260} rx={34} fill="rgba(0,0,0,.3)" stroke={color} strokeWidth={side === turnSide ? 4 : 1.5} className={side === turnSide ? 'tray-active' : ''} />;
         })}
-        <rect x={-10} y={-2} width={N * S + 20} height={N * S + 20} rx={14} fill="rgba(0,0,0,.35)" />
-        <rect x={-6} y={-6} width={N * S + 12} height={N * S + 12} rx={10} fill={t.line} />
-        <rect x={-6} y={-6} width={N * S + 12} height={N * S + 12} rx={10} fill="none" stroke="url(#inlay)" strokeWidth={2.5} opacity={0.75} />
-        {Array.from({ length: N * N }, (_, i) => {
-          const r = Math.floor(i / N), c = i % N;
+        {plus ? (
+          <>
+            {/* cross-shaped base */}
+            {[[5 * S, 0, 3 * S, W], [0, 5 * S, W, 3 * S]].map(([x, y, w, h], i) => (
+              <g key={i}>
+                <rect x={x - 10} y={y - 2} width={w + 20} height={h + 20} rx={14} fill="rgba(0,0,0,.35)" />
+                <rect x={x - 6} y={y - 6} width={w + 12} height={h + 12} rx={10} fill={t.line} />
+              </g>
+            ))}
+            {g.cells.map(([r, c]) => {
+              const inCentre = r >= 5 && r <= 7 && c >= 5 && c <= 7;
+              if (inCentre) return null;
+              const homeSide = [0, 1, 2, 3].find((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
+              const laneSide = [0, 1, 2, 3].find((s) => PATHS[s].slice(g.outerLen, 48).some(([a, b]) => a === r && b === c));
+              const own = homeSide ?? laneSide;
+              const fill = own !== undefined && sideColor.get(own) ? sideColor.get(own)! : (r + c) % 2 ? t.cell : t.cell2;
+              return (
+                <g key={`${r}-${c}`}>
+                  <rect x={c * S + 2} y={r * S + 2} width={S - 4} height={S - 4} rx={6} fill={fill} opacity={homeSide !== undefined ? 0.95 : laneSide !== undefined ? 0.55 : 1} />
+                  <rect x={c * S + 2} y={r * S + 2} width={S - 4} height={S - 4} rx={6} fill="url(#cellHi)" />
+                </g>
+              );
+            })}
+            {/* centre block, split into four triangles pointing at each side */}
+            <rect x={5 * S + 2} y={5 * S + 2} width={3 * S - 4} height={3 * S - 4} rx={8} fill={t.inner} />
+            {[0, 1, 2, 3].map((side) => {
+              const col = sideColor.get(side);
+              if (!col) return null;
+              const a = 5 * S + 2, b = 8 * S - 2, m = W / 2;
+              const tri = [`${a},${b} ${b},${b} ${m},${m}`, `${b},${b} ${b},${a} ${m},${m}`, `${b},${a} ${a},${a} ${m},${m}`, `${a},${a} ${a},${b} ${m},${m}`][side];
+              return <polygon key={side} points={tri} fill={col} opacity={0.35} />;
+            })}
+            <rect x={5 * S + 2} y={5 * S + 2} width={3 * S - 4} height={3 * S - 4} rx={8} fill="none" stroke="url(#inlay)" strokeWidth={2.5} opacity={0.75} />
+          </>
+        ) : (
+          <>
+        <rect x={-10} y={-2} width={W + 20} height={W + 20} rx={14} fill="rgba(0,0,0,.35)" />
+        <rect x={-6} y={-6} width={W + 12} height={W + 12} rx={10} fill={t.line} />
+        <rect x={-6} y={-6} width={W + 12} height={W + 12} rx={10} fill="none" stroke="url(#inlay)" strokeWidth={2.5} opacity={0.75} />
+        {g.cells.map(([r, c], i) => {
           const ring = ringOf([r, c]);
           const homeSide = [0, 1, 2, 3].find((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
           const fill = homeSide !== undefined && sideColor.get(homeSide) ? sideColor.get(homeSide)! : ring === 0 ? ((r + c) % 2 ? t.cell : t.cell2) : ring === 3 ? t.inner : ring === 1 ? t.cell2 : t.inner;
@@ -342,10 +382,12 @@ export const Board = memo(function Board(p: Props) {
         {/* inner rings border */}
         <rect x={S - 2} y={S - 2} width={5 * S + 4} height={5 * S + 4} fill="none" stroke={t.line} strokeWidth={5} rx={6} opacity={0.7} />
         <rect x={2 * S - 2} y={2 * S - 2} width={3 * S + 4} height={3 * S + 4} fill="none" stroke={t.line} strokeWidth={4} rx={6} opacity={0.6} />
+          </>
+        )}
         {state.rules.safeSquares.map(([r, c], i) => {
           const pt = centerOf([r, c]);
           const isHome = [0, 1, 2, 3].some((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
-          return <SafeMark key={i} x={pt.x} y={pt.y} color={isHome ? '#fff8e6' : t.mark} />;
+          return <SafeMark key={i} x={pt.x} y={pt.y} color={isHome ? '#fff8e6' : t.mark} k={30 * k} />;
         })}
         {/* centre — the goal */}
         <g transform={`translate(${centerOf(CENTER).x} ${centerOf(CENTER).y})`}>
@@ -360,9 +402,9 @@ export const Board = memo(function Board(p: Props) {
         {route && <polyline points={route.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#fff8e6" strokeWidth={5} strokeDasharray="2 12" strokeLinecap="round" opacity={0.8} />}
         {targets.map((m) => {
           const side = state.players[selTok!.seat].side;
-          const pt = centerOf(m.to === FINISH_STEP ? CENTER : cellOf(side, m.to));
+          const pt = centerOf(m.to === FINISH_STEP ? CENTER : cellOf(side, m.to, state.rules.board));
           return (
-            <g key={`${m.value}-${m.to}`} className="target" onClick={() => p.onMove({ ...m, tokenId: selTok!.id })} transform={`translate(${pt.x} ${pt.y})`} style={{ cursor: 'pointer' }}>
+            <g key={`${m.value}-${m.to}`} className="target" onClick={() => p.onMove({ ...m, tokenId: selTok!.id })} transform={`translate(${pt.x} ${pt.y}) scale(${tk})`} style={{ cursor: 'pointer' }}>
               <circle r={42} fill="none" stroke={m.capture.length ? '#c0392b' : '#fff8e6'} strokeWidth={2} opacity={0.5} className="target-ring" />
               <circle r={36} fill={m.capture.length ? 'rgba(192,57,43,.35)' : 'rgba(255,248,230,.45)'} stroke={m.capture.length ? '#c0392b' : '#fff8e6'} strokeWidth={3} className="pulse" />
               <text y={9} textAnchor="middle" className="target-label">{m.value}</text>
@@ -385,8 +427,8 @@ export const Board = memo(function Board(p: Props) {
           const can = p.canAct && (pl.step < 0 ? yardEnterable.has(pl.seat) : movable.has(pl.id));
           return (
             <g key={pl.id} onClick={() => tap(pl.id, pl.seat, pl.step)} style={{ cursor: can ? 'pointer' : 'default' }} role="button" aria-label={`${pc.name} token ${pl.step < 0 ? 'in yard' : pl.step === FINISH_STEP ? 'home' : `on square ${pl.step + 1}`}`}>
-              <circle cx={pl.x} cy={pl.y} r={34} fill="transparent" />
-              <Token color={pc.color} style={p.tokenStyle} x={pl.x} y={pl.y} glow={can} selected={p.selected === pl.id} dim={pl.step === FINISH_STEP} />
+              <circle cx={pl.x} cy={pl.y} r={34 * tk} fill="transparent" />
+              <Token color={pc.color} style={p.tokenStyle} x={pl.x} y={pl.y} glow={can} selected={p.selected === pl.id} dim={pl.step === FINISH_STEP} scale={tk} />
             </g>
           );
         })}

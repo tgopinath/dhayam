@@ -6,11 +6,15 @@
  * each assumption we had to make. Nothing outside this file hard-codes a rule.
  */
 
+import { GEOMETRY, type BoardKind } from './board.js';
+
 export type InnerGate = 'circle' | 'block';
 export type PlayUntil = 'first' | 'all';
 export type TurnOrderMode = 'saaBooThree' | 'seat';
 
 export interface RulesConfig {
+  /** Board layout: the 7×7 square spiral, or the plus-shaped cross. */
+  board: BoardKind;
   /** Tokens (kaai) per player. Traditional: 4 (some families play 6). */
   tokensPerPlayer: number;
   /** Throw value that brings a token from the yard onto the home square ("thayam" = 1). */
@@ -45,6 +49,7 @@ export const SAFE_DEFAULT: [number, number][] = [
 ];
 
 export const DEFAULT_RULES: RulesConfig = {
+  board: 'square',
   tokensPerPlayer: 4,
   entryValues: [1],
   bonusValues: [1, 5, 6, 12],
@@ -62,6 +67,7 @@ export const DEFAULT_RULES: RulesConfig = {
 
 /** Variants we can document a source for. The UI only exposes these switches. */
 export const RULE_VARIANTS: { key: keyof RulesConfig; label: string; help: string; values: { label: string; value: unknown }[] }[] = [
+  { key: 'board', label: 'Board', help: 'The 7×7 square spiral, or the plus-shaped cross board.', values: [{ label: '7×7 square', value: 'square' }, { label: 'Plus (cross)', value: 'plus' }] },
   { key: 'tokensPerPlayer', label: 'Tokens per player', help: '4 is standard; 6 is a longer family game.', values: [{ label: '2 (quick)', value: 2 }, { label: '4', value: 4 }, { label: '6', value: 6 }] },
   { key: 'captureBeforeInner', label: 'Cut before going inside', help: 'You must cut an opponent before any token may enter the inner rings.', values: [{ label: 'On', value: true }, { label: 'Off', value: false }] },
   { key: 'innerGate', label: 'Uncut tokens at the gate', help: 'Before you cut, a token either keeps circling the outer ring or stops at the gate.', values: [{ label: 'Keep circling', value: 'circle' }, { label: 'Stop', value: 'block' }] },
@@ -74,5 +80,14 @@ export const RULE_VARIANTS: { key: keyof RulesConfig; label: string; help: strin
 export function mergeRules(partial?: Partial<RulesConfig>): RulesConfig {
   const r = { ...DEFAULT_RULES, ...(partial ?? {}) };
   r.tokensPerPlayer = Math.max(1, Math.min(6, Math.floor(r.tokensPerPlayer)));
+  if (r.board !== 'plus') r.board = 'square';
+  // Safe squares follow the board unless someone set their own.
+  if (!partial?.safeSquares || partial.safeSquares === SAFE_DEFAULT || sameSquares(partial.safeSquares, GEOMETRY.square.safe) || sameSquares(partial.safeSquares, GEOMETRY.plus.safe)) {
+    r.safeSquares = GEOMETRY[r.board].safe.map(([a, b]) => [a, b] as [number, number]);
+  }
   return r;
+}
+
+function sameSquares(a: [number, number][], b: [number, number][]) {
+  return a.length === b.length && a.every(([r, c], i) => b[i][0] === r && b[i][1] === c);
 }

@@ -196,6 +196,7 @@ export function sanitizeSettings(s: any): RoomSettings {
   if (['circle', 'block'].includes(r.innerGate)) rules.innerGate = r.innerGate;
   if (['first', 'all'].includes(r.playUntil)) rules.playUntil = r.playUntil;
   if (['saaBooThree', 'seat'].includes(r.turnOrder)) rules.turnOrder = r.turnOrder;
+  if (['square', 'plus'].includes(r.board)) rules.board = r.board;
   return {
     maxPlayers,
     privacy: s?.privacy === 'public' ? 'public' : 'private',

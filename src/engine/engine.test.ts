@@ -199,3 +199,46 @@ describe('full bot matches', () => {
     expect(stateHash(copy)).toBe(stateHash(s));
   });
 });
+
+describe('plus board', () => {
+  it('has a 49-step route per side that never repeats a square and ends at the centre', async () => {
+    const { GEOMETRY } = await import('./board.js');
+    const g = GEOMETRY.plus;
+    for (const path of g.paths) {
+      expect(path.length).toBe(49);
+      expect(new Set(path.map(([r, c]) => r * 32 + c)).size).toBe(49);
+      expect(path[48]).toEqual(g.center);
+      // every step but the last moves to a neighbouring square (diagonals allowed at the arm corners)
+      for (let i = 1; i < 48; i++) {
+        const [a, b] = path[i - 1], [c, d] = path[i];
+        expect(Math.max(Math.abs(a - c), Math.abs(b - d))).toBe(1);
+      }
+    }
+    // all four sides share the same outer track
+    const ring = (s: number) => new Set(g.paths[s].slice(0, g.outerLen).map(([r, c]) => r * 32 + c));
+    expect([...ring(1)].every((k) => ring(0).has(k))).toBe(true);
+  });
+
+  it('bots play full games to a winner on the plus board', () => {
+    for (const seed of [1, 2, 3]) {
+      const rand = seededRandom(seed);
+      let s = createGame({
+        players: (['medium', 'hard', 'expert'] as const).map((lv, i) => ({ id: `b${i}`, name: lv, kind: 'bot', botLevel: lv })),
+        rules: { board: 'plus', maxTurns: 3000 },
+        rand,
+      });
+      expect(s.rules.safeSquares).toContainEqual([12, 6]);
+      let guard = 0;
+      while (s.status === 'playing' && guard++ < 30000) {
+        if (s.turn.phase === 'throw') s = applyAction(s, { type: 'throw', faces: randomFaces(rand) }).state;
+        else {
+          const m = chooseMove(s, s.players[s.turn.seat].botLevel!, rand)!;
+          expect(isLegal(s, m.tokenId, m.value)).not.toBeNull();
+          s = applyAction(s, { type: 'move', tokenId: m.tokenId, value: m.value }).state;
+        }
+      }
+      expect(s.status).toBe('finished');
+      expect(s.result?.draw).toBe(false);
+    }
+  }, 60000);
+});

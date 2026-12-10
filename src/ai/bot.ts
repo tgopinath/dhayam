@@ -10,7 +10,7 @@
  *             races when ahead / blocks when behind
  */
 import {
-  FINISH_STEP, OUTER_LEN, applyAction, cellOf, isSafe, key, legalMoves, targetStep, throwDistribution,
+  FINISH_STEP, applyAction, cellOf, geometry, isSafe, key, legalMoves, targetStep, throwDistribution,
   type BotLevel, type GameState, type Move, type TokenState,
 } from '../engine/index.js';
 
@@ -51,7 +51,7 @@ const W: Record<Exclude<BotLevel, 'beginner'>, Weights> = {
 function tokenValue(state: GameState, t: TokenState, w: Weights): number {
   if (t.step < 0) return 0;
   if (t.step === FINISH_STEP) return w.finish + FINISH_STEP * w.progress + w.enter;
-  return w.enter + t.step * w.progress + (t.step >= OUTER_LEN ? w.inner : 0);
+  return w.enter + t.step * w.progress + (t.step >= geometry(state.rules.board).outerLen ? w.inner : 0);
 }
 
 /** Probability each value can be reached by an opponent this coming turn (single throw, or two-throw bonus chain). */
@@ -69,14 +69,14 @@ function reachProbabilities(state: GameState, chains: boolean): Map<number, numb
 
 /** Chance that `victim` (on a non-safe square) is cut before its owner moves again (approx.). */
 function hitChance(state: GameState, victim: TokenState, reach: Map<number, number>): number {
-  const victimCell = key(cellOf(state.players[victim.seat].side, victim.step));
+  const victimCell = key(cellOf(state.players[victim.seat].side, victim.step, state.rules.board));
   let survive = 1;
   for (const att of state.tokens) {
     if (att.seat === victim.seat || att.step < 0 || att.step === FINISH_STEP) continue;
     let p = 0;
     for (const [v, pv] of reach) {
       const to = targetStep(state, att, v);
-      if (to !== null && to !== FINISH_STEP && key(cellOf(state.players[att.seat].side, to)) === victimCell) p += pv;
+      if (to !== null && to !== FINISH_STEP && key(cellOf(state.players[att.seat].side, to, state.rules.board)) === victimCell) p += pv;
     }
     survive *= 1 - Math.min(1, p);
   }
@@ -92,7 +92,7 @@ export function evaluate(state: GameState, seat: number, w: Weights): number {
       const tv = tokenValue(state, t, w);
       v += tv;
       if (t.step >= 0 && t.step < FINISH_STEP) {
-        const safe = isSafe(state.rules, cellOf(p.side, t.step));
+        const safe = isSafe(state.rules, cellOf(p.side, t.step, state.rules.board));
         if (safe) v += w.safe;
         else if (reach && p.seat === seat) v -= w.danger * hitChance(state, t, reach) * tv;
       }

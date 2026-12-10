@@ -203,10 +203,25 @@ function LocalRow({ g }: { g: ReturnType<typeof localHistory>[number] }) {
 
 export function RulesPicker({ rules, onChange, disabled }: { rules: Partial<RulesConfig>; onChange: (r: Partial<RulesConfig>) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
+  const board = rules.board ?? 'square';
   return (
+    <>
+    <div className="card">
+      <div className="setting board-setting">
+        <div><div><b>Board</b></div><div className="muted tiny">Pick the board you grew up with.</div></div>
+      </div>
+      <div className="board-pick" role="radiogroup" aria-label="Board">
+        {([['square', '7×7 square'], ['plus', 'Plus (cross)']] as const).map(([kind, label]) => (
+          <button key={kind} role="radio" aria-checked={board === kind} disabled={disabled} className={board === kind ? 'on' : ''} onClick={() => onChange({ ...rules, board: kind })}>
+            <BoardThumb kind={kind} />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
     <div className="card">
       <button className="list-row plain" onClick={() => setOpen(!open)}><span className="grow"><b>House rules</b> <span className="muted small">{Object.keys(rules).some((k) => (rules as any)[k] !== (DEFAULT_RULES as any)[k]) ? 'custom' : 'traditional defaults'}</span></span><span>{open ? '▴' : '▾'}</span></button>
-      {open && RULE_VARIANTS.map((v) => {
+      {open && RULE_VARIANTS.filter((v) => v.key !== 'board').map((v) => {
         const cur = (rules as any)[v.key] ?? (DEFAULT_RULES as any)[v.key];
         return (
           <div key={v.key} className="setting">
@@ -218,7 +233,21 @@ export function RulesPicker({ rules, onChange, disabled }: { rules: Partial<Rule
         );
       })}
     </div>
+    </>
   );
+}
+
+/** Small drawing of each board layout for the picker. */
+function BoardThumb({ kind }: { kind: 'square' | 'plus' }) {
+  const n = kind === 'plus' ? 13 : 7;
+  const cells: JSX.Element[] = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    if (kind === 'plus' && !((r >= 5 && r <= 7) || (c >= 5 && c <= 7))) continue;
+    const centre = kind === 'plus' ? r >= 5 && r <= 7 && c >= 5 && c <= 7 : r === 3 && c === 3;
+    const home = kind === 'plus' ? (r === 12 && c === 6) || (r === 0 && c === 6) || (c === 12 && r === 6) || (c === 0 && r === 6) : (r === 6 && c === 3) || (r === 0 && c === 3) || (r === 3 && c === 6) || (r === 3 && c === 0);
+    cells.push(<rect key={`${r}-${c}`} x={c * (60 / n) + 0.6} y={r * (60 / n) + 0.6} width={60 / n - 1.2} height={60 / n - 1.2} rx={1} fill={centre ? '#f6c343' : home ? '#e05a3a' : (r + c) % 2 ? '#e9c88f' : '#d9ad6a'} />);
+  }
+  return <svg viewBox="0 0 60 60" width="64" height="64" aria-hidden>{cells}</svg>;
 }
 
 function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { label: string; value: T }[]; onChange: (v: T) => void }) {
