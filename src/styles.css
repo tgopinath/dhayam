@@ -230,6 +230,12 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .route-mini span.inner { background: #ead0a0; }
 .route-mini span.safe { box-shadow: inset 0 0 0 2px var(--maroon-2); }
 .route-mini span.home { background: var(--danger); color: #fff; }
+.route-mini.plus { grid-template-columns: repeat(13, 1fr); gap: 2px; max-width: 380px; }
+.route-mini.plus span { font-size: 9px; border-radius: 3px; }
+.route-mini span.off { background: transparent; }
+.route-mini span.other { background: #d9b98a; opacity: .55; }
+.route-mini span.goal { background: #f6c343; color: var(--wood); border-radius: 0; }
+.route-switch { display: flex; width: fit-content; margin: 4px 0 8px; }
 
 /* ── overlays ── */
 .overlay { position: fixed; inset: 0; z-index: 50; background: rgba(12, 3, 4, 0.62); backdrop-filter: blur(4px); display: flex; align-items: flex-end; justify-content: center; animation: fadein 0.2s ease; }

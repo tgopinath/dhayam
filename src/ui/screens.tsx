@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { COLOR_NAMES, DEFAULT_RULES, sidesFor, PLAYER_COLORS, PATHS, OUTER_LEN, RULE_VARIANTS, throwDistribution, type BotLevel, type RulesConfig } from '../engine';
+import { COLOR_NAMES, DEFAULT_RULES, GEOMETRY, sidesFor, PLAYER_COLORS, RULE_VARIANTS, throwDistribution, type BoardKind, type BotLevel, type RulesConfig } from '../engine';
 import { BOT_AVATARS, BOT_LEVELS, BOT_NAMES } from '../ai/bot';
 import { levelForXp, type PublicUser, type RoomSettings, type RoomView } from '../net/protocol';
 import { api } from './api';
@@ -850,14 +850,24 @@ export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: 
 
 export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutorial: () => void }) {
   const dist = throwDistribution(DEFAULT_RULES);
-  const path = PATHS[0];
+  const [board, setBoard] = useState<BoardKind>('square');
+  const g = GEOMETRY[board];
+  const plus = board === 'plus';
+  const path = g.paths[0];
   const stepAt = new Map(path.map((c, i) => [`${c[0]},${c[1]}`, i]));
+  const centre = (r: number, c: number) => plus && r >= 5 && r <= 7 && c >= 5 && c <= 7;
   return (
     <div className="screen">
       <AppBar title="How to play" onBack={onBack} />
       <div className="scroll prose">
         <button className="tut-cta" onClick={onTutorial}><span>🎓</span><span className="grow"><b>Step-by-step tutorial</b><span className="muted tiny block">8 short steps with pictures of the board</span></span><span className="chip primary">Start</span></button>
-        <p><b>Dhayam (தாயம்)</b> is a race game. Each player brings four tokens from their yard onto their home square and walks them round the board, spiralling inwards to the centre. First to bring every token to the centre wins.</p>
+        <p><b>Dhayam (தாயம்)</b> is a race game. Each player brings four tokens from their yard onto their home square and walks them round the board to the centre. First to bring every token to the centre wins.</p>
+        <h3>Two boards</h3>
+        <ul>
+          <li><b>7×7 square</b> — the classic grid. Your home is the middle square of your side, and the route spirals inwards ring by ring.</li>
+          <li><b>Plus (cross)</b> — four arms around a centre. Your home is the tip of your arm; you go round the outside of the cross, then up your own coloured lane.</li>
+        </ul>
+        <p>Both routes are 49 steps long and every other rule is the same. Pick the board when you set up a game.</p>
         <h3>The dayakattai</h3>
         <p>You throw two four-sided brass sticks. Each shows 0, 1, 2 or 3 marks; add them up. Two blanks count as <b>12</b>.</p>
         <div className="dist">{dist.map((d) => <div key={d.value}><i style={{ height: `${d.p * 300}px` }} /><b>{d.value}</b><small>{Math.round(d.p * 100)}%</small></div>)}</div>
@@ -867,21 +877,32 @@ export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutori
           <li>If none of your numbers can be used, your turn passes.</li>
         </ul>
         <h3>The route</h3>
-        <p>Go anticlockwise round the outer ring, then clockwise round the second ring, then anticlockwise round the third, and finally into the centre. Numbers show the route from the bottom home:</p>
-        <div className="route-mini">
-          {Array.from({ length: 49 }, (_, i) => {
-            const r = Math.floor(i / 7), c = i % 7;
-            const st = stepAt.get(`${r},${c}`)!;
-            const safe = DEFAULT_RULES.safeSquares.some(([a, b]) => a === r && b === c);
-            return <span key={i} className={`${safe ? 'safe' : ''} ${st === 0 ? 'home' : ''} ${st >= OUTER_LEN ? 'inner' : ''}`}>{st + 1}</span>;
+        <div className="seg route-switch" role="radiogroup" aria-label="Board">
+          {([['square', '7×7 square'], ['plus', 'Plus (cross)']] as const).map(([k, label]) => (
+            <button key={k} role="radio" aria-checked={board === k} className={board === k ? 'on' : ''} onClick={() => { sfx.click(); setBoard(k); }}>{label}</button>
+          ))}
+        </div>
+        <p>{plus
+          ? 'Go anticlockwise round the outside of the whole cross. When you are back beside your home, turn up the middle lane of your own arm and into the centre. Numbers show the route from the bottom home:'
+          : 'Go anticlockwise round the outer ring, then clockwise round the second ring, then anticlockwise round the third, and finally into the centre. Numbers show the route from the bottom home:'}</p>
+        <div className={`route-mini ${plus ? 'plus' : ''}`}>
+          {Array.from({ length: g.size * g.size }, (_, i) => {
+            const r = Math.floor(i / g.size), c = i % g.size;
+            if (centre(r, c)) return r === 6 && c === 6 ? <span key={i} className="goal">49</span> : <span key={i} className="goal" />;
+            const st = stepAt.get(`${r},${c}`);
+            const onBoard = g.cells.some(([a, b]) => a === r && b === c);
+            if (!onBoard) return <span key={i} className="off" />;
+            if (st === undefined) return <span key={i} className="other" />; // another player's lane
+            const safe = g.safe.some(([a, b]) => a === r && b === c);
+            return <span key={i} className={`${safe ? 'safe' : ''} ${st === 0 ? 'home' : ''} ${st >= g.outerLen ? 'inner' : ''}`}>{st + 1}</span>;
           })}
         </div>
         <h3>Cutting and safe squares</h3>
         <ul>
           <li>Land exactly on an opponent to <b>cut</b> it — it goes back to their yard.</li>
-          <li>Squares marked ✕ (the four homes and the four corners of the second ring) are <b>safe</b>: nobody can be cut there, and tokens may share them.</li>
+          <li>Squares marked ✕ are <b>safe</b>: nobody can be cut there, and tokens may share them. On the 7×7 board they are the four homes and the four corners of the second ring; on the plus board, the four homes and the square eight steps along from each home.</li>
           <li>Outside safe squares, two of your own tokens can't share a square.</li>
-          <li><b>You must cut at least once before any token may go inside.</b> Until then your tokens keep circling the outer ring (🔒 on your card turns into ⚔️ after your first cut).</li>
+          <li><b>You must cut at least once before any token may go inside.</b> Until then your tokens keep circling the outer track (🔒 on your card turns into ⚔️ after your first cut).</li>
           <li>You need the exact number to reach the centre.</li>
         </ul>
         <h3>Saa Boo Three</h3>
