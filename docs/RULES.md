@@ -69,3 +69,21 @@ setting**. Each decision is listed below.
 6. **Throw caps.** No source caps repeated bonus throws (e.g. three 12s), so there is no cap.
 7. **Cowrie-shell variant** (BP/CW: 4 shells, values 1–4 and 8) is not offered, because the brief asked for
    the dayakattai game and the shell mapping differs between sources.
+
+## Player count
+
+Thaayam is played by 2–4 people, one per side (with four, sometimes as two teams). Both boards here —
+the 7×7 square and the plus — have exactly four homes, so the app does not offer 5 or 6 players.
+
+## Paramapadham (separate mode)
+
+Paramapadham (பரமபதம்) is the Tamil snakes-and-ladders board, traditionally played through the night of
+Vaikunta Ekadasi; its ladders stand for virtues and its snakes for vices, and square 100 is Paramapadham,
+the highest abode. Printed sheets differ, so the layout here is our own (7 ladders, 8 snakes, each named
+in Tamil). House rules we picked, all in [`src/engine/paramapadham.ts`](../src/engine/paramapadham.ts):
+
+- Throw the same two dayakattai (1–6, double blank = 12).
+- A 1 (thayam) brings you onto square 1, as in Thaayam.
+- 1, 5, 6 and 12 give another throw, as in Thaayam.
+- You need the exact number to land on 100; a throw that would overshoot is lost.
+- First to 100 wins.

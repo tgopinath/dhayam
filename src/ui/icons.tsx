@@ -21,6 +21,7 @@ const PATHS: Record<string, string> = {
   bolt: 'M13 2L4 14h7l-1 8 9-12h-7l1-8z',
   book: 'M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2V5zM4 19a2 2 0 012-2h13',
   history: 'M3 12a9 9 0 109-9 9 9 0 00-7 3.4M3 4v4h4M12 7v5l3 3',
+  ladder: 'M8 3v18M16 3v18M8 7h8M8 12h8M8 17h8',
   device: 'M7 2h10a1 1 0 011 1v18a1 1 0 01-1 1H7a1 1 0 01-1-1V3a1 1 0 011-1zM11 18h2',
 };
 

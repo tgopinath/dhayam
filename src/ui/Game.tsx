@@ -12,6 +12,7 @@ import { pushLocalHistory, updateSettings, useSettings } from './store';
 import { Icon } from './icons';
 import { Tutorial } from './Tutorial';
 import { btEvent, btResult } from './baniantree';
+import { GAME_XP, WIN_XP, addXp, bump } from './progress';
 
 interface Toast { id: number; text: string; tone: 'info' | 'good' | 'bad' }
 interface Bubble { id: number; seat: number; text: string }
@@ -25,7 +26,19 @@ function useVoice() {
   return voice;
 }
 
-export function Game({ controller, mode, onExit, onRematch }: { controller: GameController; mode: 'local' | 'bots' | 'online'; onExit: () => void; onRematch?: () => void }) {
+export function Game({ controller, mode, onExit, onRematch, onDiscard, onFinished, label, exitLabel }: {
+  controller: GameController;
+  mode: 'local' | 'bots' | 'online';
+  /** leave the game (a local game stays saved and can be continued from Home) */
+  onExit: () => void;
+  onRematch?: () => void;
+  /** quit and throw the saved game away */
+  onDiscard?: () => void;
+  /** called once with the final ranking (game seats) */
+  onFinished?: (ranking: number[]) => void;
+  label?: string;
+  exitLabel?: string;
+}) {
   const snap = useController(controller);
   const settings = useSettings();
   const v = useVoice();
@@ -66,6 +79,11 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
   useEffect(() => {
     for (const e of events as GameEvent[]) {
       btEvent(e, mySeats, humansHere === 1);
+      if (humansHere === 1 && 'seat' in e && mySeats.includes(e.seat)) {
+        if (e.kind === 'capture') bump('cut3', e.victims.length);
+        if (e.kind === 'finish') bump('home4');
+        if (e.kind === 'throw' && e.dice.value === 12) bump('twelve');
+      }
       const who = (seat: number) => (mySeats.includes(seat) && humansHere === 1 ? 'You' : state.players[seat].name);
       switch (e.kind) {
         case 'throw':
@@ -129,6 +147,16 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
       pushLocalHistory({ at: new Date().toISOString(), mode: mode === 'local' ? 'local' : 'bots', players: state.players.map((p) => ({ name: p.name, avatar: p.avatar, kind: p.kind, botLevel: p.botLevel })), ranking: result.ranking, mySeat: humansHere === 1 ? mine ?? null : null });
     }
     btResult({ mode, soloHuman: humansHere === 1 && mine !== undefined, won, draw: result.draw, players: state.players.length, botLevels: state.players.map((p) => p.botLevel) });
+    // daily goals and on-device XP (online XP comes from the server)
+    const soloWin = humansHere === 1 && won && !result.draw;
+    bump('play2');
+    if (state.rules.board === 'plus') bump('plus1');
+    if (soloWin) {
+      bump('win1');
+      if (state.players.some((p) => p.botLevel === 'hard' || p.botLevel === 'expert')) bump('beatHard');
+    }
+    if (mode !== 'online') addXp(GAME_XP + (soloWin ? WIN_XP : 0));
+    onFinished?.(result.ranking);
   }, [result]);
 
   // turn timer tick
@@ -191,7 +219,7 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
       <header className="game-bar">
         <button className="icon-btn" aria-label="Menu" onClick={() => setPaused(true)}><Icon name="menu" /></button>
         <div className="game-title">
-          <strong>{mode === 'online' ? (room?.mode === 'bots' ? 'Vs bots · rated' : room?.mode === 'quick' ? 'Quick match' : `Room ${room?.code ?? ''}`) : mode === 'bots' ? 'Vs bots' : 'Pass & play'}</strong>
+          <strong>{label ? label : mode === 'online' ? (room?.mode === 'bots' ? 'Vs bots · rated' : room?.mode === 'quick' ? 'Quick match' : `Room ${room?.code ?? ''}`) : mode === 'bots' ? 'Vs bots' : 'Pass & play'}</strong>
           <span>Turn {state.turn.turnNumber + 1}</span>
         </div>
         <button className={`icon-btn ${pen ? 'on' : ''}`} aria-pressed={pen} aria-label="Draw on the board" onClick={() => setPen((p) => !p)}><Icon name="pen" /></button>
@@ -321,7 +349,9 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
                 ) : null)}
               </div>
             )}
-            <button className="btn danger" onClick={() => { if (mode === 'online') net.send({ t: 'room.leave' }); onExit(); }}>{mode === 'online' ? 'Leave game (counts as a loss)' : 'Quit game'}</button>
+            {mode !== 'online' && <button className="btn" onClick={onExit}>💾 Save & exit</button>}
+            <button className="btn danger" onClick={() => { if (mode === 'online') net.send({ t: 'room.leave' }); (onDiscard ?? onExit)(); }}>{mode === 'online' ? 'Leave game (counts as a loss)' : 'Quit game'}</button>
+            {mode !== 'online' && <p className="muted tiny">Games on this device save after every move — continue any time from Home.</p>}
           </div>
         </div>
       )}
@@ -362,7 +392,7 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
               {onRematch && <button className="btn primary" onClick={onRematch}>{mode === 'online' ? `Rematch${room?.rematchVotes.length ? ` (${room.rematchVotes.length})` : ''}` : 'Play again'}</button>}
               <button className="btn" onClick={share}>Share</button>
             </div>
-            <button className="btn ghost" onClick={() => { if (mode === 'online') net.send({ t: 'room.leave' }); onExit(); }}>Home</button>
+            <button className={exitLabel ? 'btn primary' : 'btn ghost'} onClick={() => { if (mode === 'online') net.send({ t: 'room.leave' }); onExit(); }}>{exitLabel ?? 'Home'}</button>
           </div>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { BotLevel, PlayerInit, RulesConfig } from './engine';
+import type { BotLevel, GameState, PlayerInit, RulesConfig } from './engine';
+import { recordWinner, roundName, type TMatch, type Tournament } from './engine/tournament';
 import { BOT_AVATARS, BOT_NAMES } from './ai/bot';
 import type { PublicUser, ServerMsg } from './net/protocol';
 import { restoredUser } from './ui/firebase';
@@ -10,11 +11,16 @@ import { LocalController, OnlineController, type GameController } from './ui/con
 import { Game } from './ui/Game';
 import { Icon } from './ui/icons';
 import { Tutorial, markTutorialSeen, tutorialSeen } from './ui/Tutorial';
+import { clearSaved, loadSaved, writeSaved, type SavedGame } from './ui/savegame';
+import { loadTour, saveTour } from './ui/tourStore';
+import { TournamentScreen, celebrateChampion } from './ui/TournamentScreen';
+import { ParamapadhamScreen } from './ui/Paramapadham';
 import {
   AVATARS, BotSetup, Friends, FriendsRoom, History, Home, HowToPlay, Leaderboard, LocalSetup, Lobby, Profile, QuickMatch, SettingsScreen, Splash, Welcome, signOut,
 } from './ui/screens';
 
-type Screen = 'splash' | 'welcome' | 'home' | 'friends' | 'ranks' | 'profile' | 'settings' | 'history' | 'howto' | 'friends-room' | 'bots' | 'local' | 'quick' | 'game';
+type Screen = 'splash' | 'welcome' | 'home' | 'friends' | 'ranks' | 'profile' | 'settings' | 'history' | 'howto' | 'friends-room' | 'bots' | 'local' | 'quick' | 'game' | 'tournament' | 'parama';
+type TourRef = NonNullable<SavedGame['tour']>;
 const TABS: { id: Screen; label: string; icon: string }[] = [
   { id: 'home', label: 'Play', icon: 'play' },
   { id: 'friends', label: 'Friends', icon: 'users' },
@@ -40,7 +46,8 @@ export default function App() {
   const n = useNet();
   const [screen, setScreen] = useState<Screen>('splash');
   const [user, setUser] = useState<PublicUser | null>(null);
-  const [local, setLocal] = useState<{ c: GameController; mode: 'local' | 'bots'; again: () => void; id: number } | null>(null);
+  const [local, setLocal] = useState<{ c: GameController; mode: 'local' | 'bots'; again?: () => void; id: number; tour?: TourRef } | null>(null);
+  const [saved, setSaved] = useState<SavedGame | null>(() => loadSaved());
   const [online, setOnline] = useState<OnlineController | null>(null);
   const [tutorial, setTutorial] = useState(false);
   const [invite, setInvite] = useState<Extract<ServerMsg, { t: 'invite' }> | null>(null);
@@ -106,21 +113,53 @@ export default function App() {
     }
   }, [n.room?.status]);
 
-  const startLocal = (players: PlayerInit[], rules: Partial<RulesConfig>, mode: 'local' | 'bots') => {
+  // Every local game autosaves after each move; finishing a game clears the save.
+  const autosave = (mode: 'local' | 'bots', tour?: TourRef) => (state: GameState) => writeSaved({ mode, state, tour });
+  const startLocal = (players: PlayerInit[], rules: Partial<RulesConfig>, mode: 'local' | 'bots', tour?: TourRef) => {
     unlockAudio();
-    const make = () => new LocalController(players, rules, () => getSettings().animSpeed);
-    const again = () => setLocal((cur) => {
+    const make = () => new LocalController(players, rules, () => getSettings().animSpeed, { onState: autosave(mode, tour) });
+    const again = tour ? undefined : () => setLocal((cur) => {
       cur?.c.dispose();
       return { c: make(), mode, again, id: Date.now() };
     });
-    setLocal({ c: make(), mode, again, id: Date.now() });
+    setLocal({ c: make(), mode, again, id: Date.now(), tour });
+    go('game');
+  };
+  const continueSaved = () => {
+    const g = loadSaved();
+    if (!g) return setSaved(null);
+    unlockAudio();
+    // a tournament match only resumes into the tournament it belongs to
+    const tour = g.tour && loadTour()?.id === g.tour.id ? g.tour : undefined;
+    const c = new LocalController([], {}, () => getSettings().animSpeed, { resume: g.state, onState: autosave(g.mode, tour) });
+    setLocal({ c, mode: g.mode, id: Date.now(), tour });
     go('game');
   };
   const exitLocal = () => {
+    const back: Screen = local?.tour ? 'tournament' : 'home';
     local?.c.dispose();
     setLocal(null);
-    history.replaceState({ s: 'home' }, '');
-    setScreen('home');
+    setSaved(loadSaved());
+    history.replaceState({ s: back }, '');
+    setScreen(back);
+  };
+  const discardLocal = () => {
+    clearSaved();
+    exitLocal();
+  };
+  const playTourMatch = (t: Tournament, m: TMatch) => {
+    const a = t.entrants[m.a!], b = t.entrants[m.b!];
+    const players: PlayerInit[] = [a, b].map((e, i) => ({ id: `e${i}`, name: e.name, avatar: e.avatar, kind: e.kind, botLevel: e.botLevel }));
+    const humans = players.filter((p) => p.kind === 'human').length;
+    startLocal(players, t.rules, humans > 1 ? 'local' : 'bots', { id: t.id, matchId: m.id, label: `${roundName(t.size, m.round)} · ${a.name} vs ${b.name}` });
+  };
+  const tourFinished = (tour: TourRef) => (ranking: number[]) => {
+    const t = loadTour();
+    const m = t?.id === tour.id ? t.matches.find((x) => x.id === tour.matchId) : null;
+    if (!t || !m || m.winner !== null) return;
+    const next = recordWinner(t, m.id, ranking[0] === 0 ? m.a! : m.b!);
+    saveTour(next);
+    if (next.champion !== null) celebrateChampion(next);
   };
 
   const me = user ?? n.user;
@@ -141,6 +180,8 @@ export default function App() {
       case 'howto': return <HowToPlay onBack={back} onTutorial={() => setTutorial(true)} />;
       case 'friends-room': return <FriendsRoom onBack={back} />;
       case 'quick': return <QuickMatch onBack={back} />;
+      case 'tournament': return <TournamentScreen me={me} onBack={() => { history.replaceState({ s: 'home' }, ''); setScreen('home'); }} onPlay={playTourMatch} />;
+      case 'parama': return <ParamapadhamScreen me={me} onBack={back} />;
       case 'bots':
         return <BotSetup onBack={back} online={!!me && n.status === 'online'} onStartLocal={(bots: BotLevel[], rules) => startLocal([
           { id: 'me', name: me?.username ?? 'You', avatar: me?.avatar ?? AVATARS[0], kind: 'human' },
@@ -149,11 +190,14 @@ export default function App() {
       case 'local':
         return <LocalSetup onBack={back} onStart={(ps, rules) => startLocal(ps.map((p, i) => ({ id: `p${i}`, name: p.name, avatar: p.avatar, color: p.color, kind: p.bot ? 'bot' : 'human', botLevel: p.bot ?? undefined })), rules, 'local')} />;
       case 'game':
-        if (local) return <Game key={local.id} controller={local.c} mode={local.mode} onExit={exitLocal} onRematch={local.again} />;
-        return <Home user={me} go={go} />;
-      default: return <Home user={me} go={go} />;
+        if (local) return (
+          <Game key={local.id} controller={local.c} mode={local.mode} onExit={exitLocal} onDiscard={discardLocal} onRematch={local.again}
+            label={local.tour?.label} exitLabel={local.tour ? 'Back to bracket' : undefined} onFinished={local.tour ? tourFinished(local.tour) : undefined} />
+        );
+        return <Home user={me} go={go} saved={saved} onContinue={continueSaved} onDiscard={() => { clearSaved(); setSaved(null); }} />;
+      default: return <Home user={me} go={go} saved={saved} onContinue={continueSaved} onDiscard={() => { clearSaved(); setSaved(null); }} />;
     }
-  }, [screen, me, n.room, online, local, n.status]);
+  }, [screen, me, n.room, online, local, n.status, saved]);
 
   const inGame = (n.room && n.room.status !== 'lobby' && online) || (screen === 'game' && local);
   const showTabs = !inGame && !(n.room && n.room.status === 'lobby') && ['home', 'friends', 'ranks', 'profile'].includes(screen);

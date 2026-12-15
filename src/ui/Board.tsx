@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { FINISH_STEP, cellOf, geometry, isSafe, ringOf, targetStep, type Cell, type GameEvent, type GameState, type Move } from '../engine';
 import { THEMES, type BoardTheme, type TokenStyle } from './store';
 import { sfx } from './sound';
+import { FestiveDeco } from './Festive';
 
 const W = 700; // board grid width in SVG units (both layouts)
 const M = 92; // margin around the grid for the yards
@@ -151,7 +152,7 @@ function SafeMark({ x, y, color, k = 30 }: { x: number; y: number; color: string
 }
 
 export const Board = memo(function Board(p: Props) {
-  const t = THEMES[p.theme];
+  const t = THEMES[p.theme] ?? THEMES.rosewood;
   const { state } = p;
   const shown = useAnimatedSteps(state, p.speed, p.reducedMotion);
   const g = geometry(state.rules.board);
@@ -321,6 +322,7 @@ export const Board = memo(function Board(p: Props) {
         <rect x={-M + 6} y={-M + 6} width={W + 2 * M - 12} height={W + 2 * M - 12} rx={36} fill="url(#frameVignette)" />
         <rect x={-M + 7.5} y={-M + 7.5} width={W + 2 * M - 15} height={W + 2 * M - 15} rx={35} fill="none" stroke="url(#bevel)" strokeWidth={3} />
         <rect x={-M + 18} y={-M + 18} width={W + 2 * M - 36} height={W + 2 * M - 36} rx={26} fill="none" stroke="url(#inlay)" strokeWidth={1.6} opacity={0.4} strokeDasharray="1 7" strokeLinecap="round" />
+        {t.deco && <FestiveDeco kind={t.deco} plus={plus} rotate={rot} />}
         {/* yard trays */}
         {[0, 1, 2, 3].map((side) => {
           const color = sideColor.get(side);

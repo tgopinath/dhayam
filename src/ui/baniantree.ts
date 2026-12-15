@@ -4,6 +4,7 @@
    counters in the player's account. On its own the SDK keeps them in this
    browser. Everything here is optional and silent: the game never waits on it. */
 import type { BotLevel, GameEvent } from '../engine';
+import { cloudProgress, mergeProgress, onProgressChange } from './progress';
 
 interface BtSdk {
   ready(): Promise<{ embedded: boolean }>;
@@ -23,6 +24,11 @@ try {
   for (const k of Object.keys(ZERO) as (keyof Counters)[]) if (Number.isFinite(d[k])) C[k] = d[k];
 } catch {
   /* ignore */
+}
+
+/** Award a Baniantree trophy (once). Safe to call anywhere. */
+export function btTrophy(id: string, title: string, emoji: string) {
+  award(id, title, emoji);
 }
 
 function award(id: string, title: string, emoji: string) {
@@ -47,7 +53,7 @@ function cloudSave() {
   clearTimeout(cloudTimer);
   cloudTimer = setTimeout(() => {
     try {
-      sdk()?.save({ v: 1, ...C })?.catch(() => {});
+      sdk()?.save({ v: 1, ...C, prog: cloudProgress() })?.catch(() => {});
     } catch {
       /* ignore */
     }
@@ -115,6 +121,7 @@ async function cloudLoad() {
         const n = d[k];
         if (typeof n === 'number' && Number.isFinite(n)) C[k] = Math.max(C[k], n);
       }
+      mergeProgress(d.prog);
     }
     cloudReady = true;
     save();
@@ -125,6 +132,7 @@ async function cloudLoad() {
 }
 
 export function initBaniantree() {
+  onProgressChange(() => cloudSave());
   try {
     if (sdk()) cloudLoad();
     else document.getElementById('btsdk')?.addEventListener('load', () => cloudLoad());

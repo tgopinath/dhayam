@@ -29,7 +29,10 @@ function ProviderButtons({ onUser, onError, name, link }: { onUser: (u: PublicUs
 }
 import { net } from './net';
 import { sfx, unlockAudio } from './sound';
-import { THEMES, TOKEN_STYLES, localHistory, updateSettings, useSettings, type BoardTheme, type TokenStyle } from './store';
+import { THEMES, TOKEN_STYLES, inSeason, localHistory, themeOpen, updateSettings, useSettings, type BoardTheme, type TokenStyle } from './store';
+import { DailyGoals } from './DailyGoals';
+import { localLevel, useProgress } from './progress';
+import type { SavedGame } from './savegame';
 import { Icon } from './icons';
 
 export const AVATARS = ['🙂', '😎', '🦚', '🐘', '🐅', '🪷', '🥥', '🐓', '🦜', '🌾', '🌺', '🪔', '🎯', '👑', '🐒', '🐟'];
@@ -108,7 +111,7 @@ export function Welcome({ onDone, onOffline }: { onDone: (u: PublicUser) => void
 
 // ───────────────────────── home / dashboard ─────────────────────────
 
-export function Home({ user, go }: { user: PublicUser | null; go: (s: string) => void }) {
+export function Home({ user, go, saved, onContinue, onDiscard }: { user: PublicUser | null; go: (s: string) => void; saved?: SavedGame | null; onContinue?: () => void; onDiscard?: () => void }) {
   const [rooms, setRooms] = useState<{ code: string; host: string; players: number; maxPlayers: number }[]>([]);
   const [recent, setRecent] = useState<any[]>([]);
   useEffect(() => {
@@ -122,6 +125,8 @@ export function Home({ user, go }: { user: PublicUser | null; go: (s: string) =>
     { id: 'bots', title: 'Play with Bots', sub: 'Five levels, Beginner → Expert', icon: 'bot', tone: 'turmeric' },
     { id: 'quick', title: 'Quick Match', sub: 'Random opponents online', icon: 'bolt', tone: 'green', needsOnline: true },
     { id: 'local', title: 'Local Multiplayer', sub: 'Pass and play on one device', icon: 'device', tone: 'indigo' },
+    { id: 'tournament', title: 'Tournament', sub: '4 or 8 players · knockout', icon: 'trophy', tone: 'saffron' },
+    { id: 'parama', title: 'Paramapadham', sub: 'பரமபதம் · snakes & ladders', icon: 'ladder', tone: 'leaf' },
   ];
   return (
     <div className="screen home">
@@ -137,6 +142,18 @@ export function Home({ user, go }: { user: PublicUser | null; go: (s: string) =>
             <div className="hello-stats"><b>{user.wins}</b><span>wins</span></div>
           </div>
         )}
+        {saved && onContinue && (
+          <div className="continue-card">
+            <button className="grow continue-main" onClick={() => { sfx.click(); onContinue(); }}>
+              <span className="continue-icon" aria-hidden><Icon name="play" size={22} /></span>
+              <span className="grow">
+                <b>Continue game</b>
+                <span className="muted tiny block">{saved.tour ? saved.tour.label : saved.mode === 'bots' ? 'Vs bots' : 'Pass & play'} · turn {saved.state.turn.turnNumber + 1} · {saved.state.players.map((p) => p.avatar).join(' ')}</span>
+              </span>
+            </button>
+            {onDiscard && <button className="icon-btn sm" aria-label="Discard saved game" onClick={() => { if (confirm('Discard the saved game?')) onDiscard(); }}><Icon name="close" size={16} /></button>}
+          </div>
+        )}
         <div className="mode-grid">
           {cards.map((c) => {
             const off = c.needsOnline && !user;
@@ -149,6 +166,7 @@ export function Home({ user, go }: { user: PublicUser | null; go: (s: string) =>
             );
           })}
         </div>
+        <DailyGoals />
         <div className="row wrap">
           <button className="tile" onClick={() => go('howto')}><Icon name="book" /> How to play</button>
           <button className="tile" onClick={() => go('ranks')}><Icon name="trophy" /> Leaderboard</button>
@@ -193,7 +211,7 @@ function LocalRow({ g }: { g: ReturnType<typeof localHistory>[number] }) {
   return (
     <div className="list-row">
       <span className={`result-dot ${g.mySeat === null ? 'draw' : won ? 'win' : 'loss'}`}>{g.mySeat === null ? '•' : won ? 'W' : 'L'}</span>
-      <span className="grow">{g.mode === 'bots' ? 'Vs bots (offline)' : 'Pass & play'} · {winner?.avatar} {winner?.name} won</span>
+      <span className="grow">{g.mode === 'bots' ? 'Vs bots (offline)' : g.mode === 'parama' ? 'Paramapadham' : 'Pass & play'} · {winner?.avatar} {winner?.name} won</span>
       <span className="muted small">{new Date(g.at).toLocaleDateString()}</span>
     </div>
   );
@@ -250,7 +268,7 @@ function BoardThumb({ kind }: { kind: 'square' | 'plus' }) {
   return <svg viewBox="0 0 60 60" width="64" height="64" aria-hidden>{cells}</svg>;
 }
 
-function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { label: string; value: T }[]; onChange: (v: T) => void }) {
+export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: { label: string; value: T }[]; onChange: (v: T) => void }) {
   return <div className="seg">{options.map((o) => <button key={String(o.value)} className={o.value === value ? 'on' : ''} onClick={() => onChange(o.value)}>{o.label}</button>)}</div>;
 }
 
@@ -790,7 +808,8 @@ export function History({ me, onBack }: { me: PublicUser | null; onBack: () => v
 
 export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: () => void }) {
   const s = useSettings();
-  const level = me?.level ?? levelForXp(0);
+  const prog = useProgress();
+  const level = Math.max(me?.level ?? levelForXp(0), localLevel());
   const tog = (k: 'sound' | 'music' | 'haptics' | 'reducedMotion' | 'showRoute' | 'passDevice', label: string, help?: string) => (
     <label className="setting toggle">
       <span>{label}{help && <span className="muted tiny block">{help}</span>}</span>
@@ -816,11 +835,12 @@ export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: 
         <div className="theme-grid">
           {(Object.keys(THEMES) as BoardTheme[]).map((k) => {
             const t = THEMES[k];
-            const locked = level < t.unlock;
+            const locked = !themeOpen(k, level, prog.unlocks);
             return (
               <button key={k} className={`theme-pick ${s.boardTheme === k ? 'on' : ''}`} disabled={locked} onClick={() => updateSettings({ boardTheme: k })}>
                 <span className="theme-swatch" style={{ background: `linear-gradient(135deg, ${t.frame}, ${t.frame2})` }}><i style={{ background: t.cell }} /><i style={{ background: t.inner }} /></span>
-                {t.label}{locked && <small>🔒 Lv {t.unlock}</small>}
+                {t.label}
+                {locked ? <small>🔒 Lv {t.unlock}{t.earn ? ` or: ${t.earn.toLowerCase()}` : ''}</small> : inSeason(t) && level < t.unlock && !prog.unlocks.includes(k) ? <small>Free this festival</small> : null}
               </button>
             );
           })}
@@ -842,7 +862,8 @@ export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: 
           <div className="setting"><span>Default player count</span><Seg value={s.playerCount} onChange={(v) => updateSettings({ playerCount: v })} options={[{ label: '2', value: 2 as 2 }, { label: '3', value: 3 as 3 }, { label: '4', value: 4 as 4 }]} /></div>
           {tog('passDevice', 'Pass-the-device screen', 'Local multiplayer')}
         </div>
-        <p className="muted tiny center">Dhayam v1.0 · rules engine shared by app and server</p>
+        <p className="muted tiny center">Level {level} · board themes and tokens unlock with XP from games and daily goals. Pongal and Deepavali boards are free during their festivals.</p>
+        <p className="muted tiny center">Dhayam v1.1 · rules engine shared by app and server</p>
       </div>
     </div>
   );
@@ -907,6 +928,14 @@ export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutori
         </ul>
         <h3>Saa Boo Three</h3>
         <p>The first player is picked with the playground hand toss: everyone shows a palm up (🫴) or palm down (🫳). Whoever is the odd one out goes next in the order.</p>
+        <h3>Saving, goals and tournaments</h3>
+        <ul>
+          <li>Games against bots and pass-and-play save after every move. Close the app any time and tap <b>Continue game</b> on Home.</li>
+          <li>Online games keep your seat while you're away: open the app again within the reconnect window and you're back in the room.</li>
+          <li>Three <b>daily goals</b> give free XP. Finish them all to unlock the Pongal and Deepavali boards.</li>
+          <li><b>Tournament</b> runs a 4- or 8-player knockout of one-on-one games, against bots or friends on the same device.</li>
+          <li><b>Paramapadham</b> is the Tamil snakes-and-ladders board, played with the same dayakattai.</li>
+        </ul>
         <h3>Playing together</h3>
         <ul>
           <li>Tap ✏️ to draw on the board — arrows and circles fade after a few seconds and everyone in the room sees them.</li>

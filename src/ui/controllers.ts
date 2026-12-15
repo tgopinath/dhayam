@@ -41,19 +41,20 @@ export class LocalController implements GameController {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private paused = false;
 
-  constructor(players: PlayerInit[], rules: Partial<RulesConfig>, private speed: () => number) {
-    const state = createGame({ players, rules, rand: cryptoRand });
+  constructor(players: PlayerInit[], rules: Partial<RulesConfig>, private speed: () => number, private opts: { resume?: GameState; onState?: (s: GameState) => void } = {}) {
+    const state = opts.resume ?? createGame({ players, rules, rand: cryptoRand });
     this.s = {
       state,
-      legal: [],
-      events: state.log,
+      legal: legalMoves(state),
+      events: opts.resume ? [] : state.log,
       mySeats: state.players.filter((p) => p.kind === 'human').map((p) => p.seat),
       room: null,
       result: null,
       thinking: null,
       error: null,
     };
-    this.schedule(1200 + state.saaBoo.length * 500);
+    this.schedule(opts.resume ? 900 : 1200 + state.saaBoo.length * 500);
+    opts.onState?.(state);
   }
 
   snapshot() {
@@ -72,6 +73,7 @@ export class LocalController implements GameController {
       const { state, events } = applyAction(this.s.state, a);
       this.s = { ...this.s, state, legal: legalMoves(state), events, error: null, thinking: null };
       if (state.status === 'finished') this.s.result = { gameId: 'local', ranking: state.result!.ranking, draw: state.result!.draw, rated: 'none', changes: [] };
+      this.opts.onState?.(state);
     } catch (e: any) {
       this.s = { ...this.s, error: e.message, events: [] };
     }
