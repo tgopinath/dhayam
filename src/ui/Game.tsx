@@ -11,6 +11,7 @@ import { haptic, sfx } from './sound';
 import { pushLocalHistory, updateSettings, useSettings } from './store';
 import { Icon } from './icons';
 import { Tutorial } from './Tutorial';
+import { btEvent, btResult } from './baniantree';
 
 interface Toast { id: number; text: string; tone: 'info' | 'good' | 'bad' }
 interface Bubble { id: number; seat: number; text: string }
@@ -64,6 +65,7 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
   // events → sound, toasts
   useEffect(() => {
     for (const e of events as GameEvent[]) {
+      btEvent(e, mySeats, humansHere === 1);
       const who = (seat: number) => (mySeats.includes(seat) && humansHere === 1 ? 'You' : state.players[seat].name);
       switch (e.kind) {
         case 'throw':
@@ -126,6 +128,7 @@ export function Game({ controller, mode, onExit, onRematch }: { controller: Game
     if (mode !== 'online') {
       pushLocalHistory({ at: new Date().toISOString(), mode: mode === 'local' ? 'local' : 'bots', players: state.players.map((p) => ({ name: p.name, avatar: p.avatar, kind: p.kind, botLevel: p.botLevel })), ranking: result.ranking, mySeat: humansHere === 1 ? mine ?? null : null });
     }
+    btResult({ mode, soloHuman: humansHere === 1 && mine !== undefined, won, draw: result.draw, players: state.players.length, botLevels: state.players.map((p) => p.botLevel) });
   }, [result]);
 
   // turn timer tick

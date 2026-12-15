@@ -1,5 +1,5 @@
 // Offline shell: cache the app so bots and pass-and-play work without a connection.
-const CACHE = 'dhayam-v1';
+const CACHE = 'dhayam-v2';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/manifest.webmanifest', '/icon.svg'])));
   self.skipWaiting();
