@@ -17,7 +17,7 @@
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --font: 'Nunito', system-ui, sans-serif;
+  --font: "BT Emoji", 'Nunito', system-ui, sans-serif;
   --display: 'Baloo Thambi 2', 'Nunito', system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -27,7 +27,7 @@ html, body, #root { height: 100%; margin: 0; }
 body {
   background: radial-gradient(1200px 700px at 50% -10%, #5a1d26 0%, var(--wood) 55%, #180709 100%) fixed;
   color: var(--ink);
-  font-family: var(--font);
+  font-family: "BT Emoji", var(--font);
   font-size: 16px;
   overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
@@ -56,8 +56,8 @@ input, select { font-size: 16px; } /* no focus zoom on iOS */
 
 /* ── app bar & tabs ── */
 .appbar { display: flex; align-items: center; gap: 10px; padding: calc(10px + var(--safe-top)) 14px 10px; min-height: 60px; position: sticky; top: 0; z-index: 5; background: linear-gradient(180deg, rgba(43, 15, 18, 0.96), rgba(43, 15, 18, 0.82)); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(233, 165, 20, 0.15); }
-.appbar h1 { font-family: var(--display); font-size: 22px; margin: 0; flex: 1; letter-spacing: 0.3px; }
-.appbar-logo { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--maroon); color: var(--turmeric-2); font-family: var(--display); font-weight: 800; box-shadow: inset 0 0 0 2px rgba(246, 195, 67, 0.4); }
+.appbar h1 { font-family: "BT Emoji", var(--display); font-size: 22px; margin: 0; flex: 1; letter-spacing: 0.3px; }
+.appbar-logo { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: var(--maroon); color: var(--turmeric-2); font-family: "BT Emoji", var(--display); font-weight: 800; box-shadow: inset 0 0 0 2px rgba(246, 195, 67, 0.4); }
 .appbar-right { display: flex; gap: 8px; align-items: center; }
 .icon-btn { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--ink); background: rgba(255, 255, 255, 0.06); }
 .icon-btn.sm { width: 36px; height: 36px; }
@@ -107,7 +107,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .field { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 14px; }
 .field input, .bot-row input, .search input { min-height: 50px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(0, 0, 0, 0.3); padding: 0 14px; outline: none; }
 .field input:focus { border-color: var(--turmeric); }
-.code-input { font-family: var(--display); font-size: 30px !important; letter-spacing: 10px; text-align: center; text-transform: uppercase; }
+.code-input { font-family: "BT Emoji", var(--display); font-size: 30px !important; letter-spacing: 10px; text-align: center; text-transform: uppercase; }
 .search { display: flex; align-items: center; gap: 8px; padding-left: 12px; border-radius: 14px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.14); color: var(--muted); }
 .search input { flex: 1; border: 0; background: transparent; }
 
@@ -123,7 +123,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 
 .list-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 246, 227, 0.05); min-height: 56px; text-align: left; width: 100%; }
 .list-row.plain { background: none; padding: 0; min-height: 40px; }
-.section-title { font-family: var(--display); font-size: 18px; margin: 8px 0 -4px; color: var(--cream-2); }
+.section-title { font-family: "BT Emoji", var(--display); font-size: 18px; margin: 8px 0 -4px; color: var(--cream-2); }
 .result-dot { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; background: #555; flex: none; }
 .result-dot.win { background: var(--green); }
 .result-dot.loss { background: var(--maroon-2); }
@@ -131,14 +131,14 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 
 /* ── splash / welcome ── */
 .splash { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; animation: fadein 0.6s ease; }
-.splash h1 { font-family: var(--display); font-size: 48px; margin: 18px 0 0; color: var(--turmeric-2); }
+.splash h1 { font-family: "BT Emoji", var(--display); font-size: 48px; margin: 18px 0 0; color: var(--turmeric-2); }
 .splash p { color: var(--muted); margin: 0; }
 .splash-mark { width: 150px; height: 150px; border-radius: 40px; background: var(--maroon); display: grid; place-items: center; position: relative; box-shadow: var(--shadow), inset 0 0 0 3px rgba(246, 195, 67, 0.5); }
-.splash-mark span { font-family: var(--display); font-size: 44px; font-weight: 800; color: var(--cream); z-index: 1; }
+.splash-mark span { font-family: "BT Emoji", var(--display); font-size: 44px; font-weight: 800; color: var(--cream); z-index: 1; }
 .kolam-ring { position: absolute; inset: 12px; border-radius: 30px; border: 3px dotted var(--turmeric-2); animation: spin 9s linear infinite; }
 .welcome { flex: 1; overflow-y: auto; padding: calc(24px + var(--safe-top)) 16px calc(24px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 18px; max-width: 480px; margin: 0 auto; width: 100%; }
 .welcome-hero { text-align: center; }
-.welcome-hero h1 { font-family: var(--display); font-size: 42px; margin: 14px 0 4px; color: var(--turmeric-2); }
+.welcome-hero h1 { font-family: "BT Emoji", var(--display); font-size: 42px; margin: 14px 0 4px; color: var(--turmeric-2); }
 .welcome-hero h1 span { color: var(--cream); font-size: 30px; margin-left: 6px; }
 .welcome-hero p { color: var(--muted); margin: 0; }
 .hero-board { width: 150px; height: 150px; margin: 0 auto; display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; padding: 8px; border-radius: 22px; background: linear-gradient(135deg, #4a1f14, #2b120b); box-shadow: var(--shadow); transform: rotate(-6deg); }
@@ -150,14 +150,14 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 /* ── home ── */
 .hello { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: var(--radius); background: linear-gradient(120deg, rgba(122, 28, 43, 0.7), rgba(61, 21, 25, 0.5)); border: 1px solid rgba(246, 195, 67, 0.18); }
 .hello > div:first-child { flex: 1; }
-.hello-name { font-family: var(--display); font-size: 24px; font-weight: 800; }
+.hello-name { font-family: "BT Emoji", var(--display); font-size: 24px; font-weight: 800; }
 .hello-stats { text-align: center; }
 .hello-stats b { display: block; font-size: 20px; color: var(--turmeric-2); }
 .hello-stats span { font-size: 11px; color: var(--muted); }
 .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .mode-card { position: relative; overflow: hidden; text-align: left; border-radius: 22px; padding: 16px; min-height: 150px; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; box-shadow: var(--shadow); transition: transform 0.15s; }
 .mode-card:active { transform: scale(0.97); }
-.mode-card strong { font-family: var(--display); font-size: 19px; line-height: 1.1; }
+.mode-card strong { font-family: "BT Emoji", var(--display); font-size: 19px; line-height: 1.1; }
 .mode-card span:last-child { font-size: 12.5px; opacity: 0.85; }
 .mode-card::before { content: ''; position: absolute; right: -30px; top: -30px; width: 120px; height: 120px; border-radius: 50%; border: 10px dotted rgba(255, 255, 255, 0.13); }
 .mode-icon { position: absolute; top: 14px; left: 14px; width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.18); }
@@ -176,7 +176,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .code-card { text-align: center; padding: 18px; border-radius: 22px; background: linear-gradient(160deg, var(--cream), var(--cream-2)); color: var(--wood); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; }
 .code-card .muted { color: #7a5a3c; }
 .code-card .chip { background: rgba(43, 15, 18, 0.1); color: var(--wood); }
-.room-code { font-family: var(--display); font-size: 48px; font-weight: 800; letter-spacing: 8px; color: var(--maroon); }
+.room-code { font-family: "BT Emoji", var(--display); font-size: 48px; font-weight: 800; letter-spacing: 8px; color: var(--maroon); }
 .seats { display: flex; flex-direction: column; gap: 8px; }
 .seat { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; background: rgba(255, 246, 227, 0.06); border-left: 5px solid var(--pc); min-height: 62px; }
 .seat.empty { border-left-style: dashed; }
@@ -189,7 +189,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 /* ── profile ── */
 .profile-head { display: flex; gap: 14px; align-items: center; }
 .profile-head .big-avatar { margin: 0; width: 72px; height: 72px; font-size: 40px; }
-.profile-head h2 { margin: 0; font-family: var(--display); }
+.profile-head h2 { margin: 0; font-family: "BT Emoji", var(--display); }
 .xpbar { height: 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.12); overflow: hidden; margin: 6px 0 2px; }
 .xpbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--turmeric), var(--turmeric-2)); border-radius: 8px; }
 .pid { background: rgba(0, 0, 0, 0.3); padding: 6px 10px; border-radius: 8px; }
@@ -219,7 +219,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .rank.r3 { color: #d99058; }
 
 .prose p, .prose li { line-height: 1.55; }
-.prose h3 { font-family: var(--display); margin: 10px 0 0; color: var(--turmeric-2); }
+.prose h3 { font-family: "BT Emoji", var(--display); margin: 10px 0 0; color: var(--turmeric-2); }
 .prose ul { padding-left: 20px; margin: 0; }
 .dist { display: flex; align-items: flex-end; gap: 8px; height: 120px; padding: 8px; background: rgba(0, 0, 0, 0.25); border-radius: 14px; }
 .dist div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
@@ -241,7 +241,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .overlay { position: fixed; inset: 0; z-index: 50; background: rgba(12, 3, 4, 0.62); backdrop-filter: blur(4px); display: flex; align-items: flex-end; justify-content: center; animation: fadein 0.2s ease; }
 .sheet { width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto; background: linear-gradient(180deg, #4a1820, #2b0f12); border-radius: 26px 26px 0 0; padding: 20px 18px calc(22px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); border-top: 1px solid rgba(246, 195, 67, 0.25); animation: slideup 0.25s ease; }
 .sheet.center { text-align: center; }
-.sheet h2, .sheet h3 { margin: 0; font-family: var(--display); }
+.sheet h2, .sheet h3 { margin: 0; font-family: "BT Emoji", var(--display); }
 @media (min-width: 700px) {
   .overlay { align-items: center; }
   .sheet { border-radius: 26px; }
@@ -256,7 +256,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .game { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: var(--safe-bottom); }
 .game-bar { display: flex; align-items: center; gap: 6px; padding: calc(8px + var(--safe-top)) 10px 6px; }
 .game-title { flex: 1; display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
-.game-title strong { font-family: var(--display); font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.game-title strong { font-family: "BT Emoji", var(--display); font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .game-title span { font-size: 12px; color: var(--muted); }
 .voice-bar { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 13px; padding: 4px 10px; background: rgba(31, 122, 77, 0.25); }
 .dot.live { width: 9px; height: 9px; border-radius: 50%; background: #3fd07a; display: inline-block; animation: blink 1.2s infinite; }
@@ -287,7 +287,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .token.sel > g { filter: brightness(1.15); }
 .spin { animation: spin 4s linear infinite; transform-origin: center; transform-box: fill-box; }
 .target .pulse { animation: halo 1s ease-in-out infinite; }
-.target-label { font-family: var(--display); font-weight: 800; font-size: 26px; fill: #2b0f12; pointer-events: none; }
+.target-label { font-family: "BT Emoji", var(--display); font-weight: 800; font-size: 26px; fill: #2b0f12; pointer-events: none; }
 .token-label { font-size: 16px; font-weight: 800; fill: #fff; pointer-events: none; }
 .tray-active { animation: trayglow 1.6s ease-in-out infinite; }
 .burst { animation: burst 0.9s ease-out forwards; transform-box: fill-box; transform-origin: center; }
@@ -303,7 +303,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .pending { display: flex; gap: 5px; flex-wrap: wrap; min-height: 26px; }
 .pv { min-width: 26px; height: 26px; padding: 0 6px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; background: var(--cream); color: var(--wood); font-size: 14px; animation: pop 0.2s ease; }
 .pv.bonus { background: var(--turmeric-2); }
-.throw-btn { min-width: 96px; height: 64px; border-radius: 20px; font-family: var(--display); font-size: 21px; font-weight: 800; color: #2b1306; background: linear-gradient(180deg, var(--turmeric-2), var(--turmeric)); box-shadow: 0 6px 0 #9b6a07, 0 10px 24px rgba(233, 165, 20, 0.35); }
+.throw-btn { min-width: 96px; height: 64px; border-radius: 20px; font-family: "BT Emoji", var(--display); font-size: 21px; font-weight: 800; color: #2b1306; background: linear-gradient(180deg, var(--turmeric-2), var(--turmeric)); box-shadow: 0 6px 0 #9b6a07, 0 10px 24px rgba(233, 165, 20, 0.35); }
 .throw-btn:not(:disabled) { animation: breathe 1.6s ease-in-out infinite; }
 .throw-btn:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 #9b6a07; animation: none; }
 .throw-btn:disabled { background: rgba(255, 255, 255, 0.12); color: var(--muted); box-shadow: none; opacity: 1; }
@@ -321,9 +321,9 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .kattai-face { display: flex; gap: 9px; align-items: center; }
 .kattai-pip { width: 9px; height: 9px; border-radius: 50%; background: #3a2208; box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(58, 34, 8, 0.25); }
 .kattai-blank { width: 42px; height: 2px; border-radius: 2px; background: rgba(58, 34, 8, 0.35); }
-.dice-value { font-family: var(--display); font-size: 34px; font-weight: 800; color: var(--cream); min-width: 44px; text-align: center; line-height: 1; animation: pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); display: flex; flex-direction: column; align-items: center; }
+.dice-value { font-family: "BT Emoji", var(--display); font-size: 34px; font-weight: 800; color: var(--cream); min-width: 44px; text-align: center; line-height: 1; animation: pop 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); display: flex; flex-direction: column; align-items: center; }
 .dice-value.bonus { color: var(--turmeric-2); text-shadow: 0 0 14px rgba(246, 195, 67, 0.6); }
-.dice-value small { font-size: 11px; font-family: var(--font); color: var(--turmeric-2); margin-top: 2px; }
+.dice-value small { font-size: 11px; font-family: "BT Emoji", var(--font); color: var(--turmeric-2); margin-top: 2px; }
 
 /* saa boo three */
 .saaboo .hands { display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; margin: 8px 0; }
@@ -339,7 +339,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .result-emblem.win { animation: pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1), wobble 1.4s 0.5s ease-in-out infinite; }
 .ranking { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .ranking li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 14px; background: rgba(255, 246, 227, 0.07); border-left: 5px solid var(--pc); }
-.place { font-family: var(--display); font-weight: 800; font-size: 20px; width: 22px; }
+.place { font-family: "BT Emoji", var(--display); font-weight: 800; font-size: 20px; width: 22px; }
 .xp { font-size: 12px; color: var(--turmeric-2); font-weight: 800; }
 .achv-pop { background: rgba(233, 165, 20, 0.18); border-radius: 12px; padding: 8px; font-weight: 800; text-transform: capitalize; animation: pop 0.4s ease; }
 .confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
@@ -406,12 +406,12 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .tut { width: 100%; max-width: 560px; max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 18px 18px 16px; border-radius: 22px;
   background: linear-gradient(180deg, #3d1519, #22090c); border: 2px solid var(--turmeric); box-shadow: 0 0 0 5px #22090c, 0 0 0 7px rgba(233, 165, 20, 0.55), var(--shadow); animation: pop 0.25s ease; }
 .tut-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.tut-title { font-family: var(--display); font-size: 26px; margin: 0; color: var(--cream); line-height: 1.15; }
+.tut-title { font-family: "BT Emoji", var(--display); font-size: 26px; margin: 0; color: var(--cream); line-height: 1.15; }
 .tut-art { border: 1px solid rgba(233, 165, 20, 0.35); border-radius: 16px; background: rgba(0, 0, 0, 0.25); padding: 10px; display: grid; place-items: center; min-height: 230px; animation: fadein 0.3s ease; }
 .tut-board { width: min(100%, 300px); display: block; }
-.tut-label { font-family: var(--font); font-weight: 800; font-size: 14px; paint-order: stroke; stroke: #2b0f12; stroke-width: 4px; stroke-linejoin: round; }
-.tut-big { font-family: var(--display); font-weight: 800; font-size: 26px; fill: #2b1306; }
-.tut-small { font-family: var(--font); font-weight: 800; font-size: 11px; fill: #2b1306; }
+.tut-label { font-family: "BT Emoji", var(--font); font-weight: 800; font-size: 14px; paint-order: stroke; stroke: #2b0f12; stroke-width: 4px; stroke-linejoin: round; }
+.tut-big { font-family: "BT Emoji", var(--display); font-weight: 800; font-size: 26px; fill: #2b1306; }
+.tut-small { font-family: "BT Emoji", var(--font); font-weight: 800; font-size: 11px; fill: #2b1306; }
 .tut-pulse { animation: halo 1.2s ease-in-out infinite; }
 .tut-body p { margin: 0 0 8px; line-height: 1.5; font-size: 15.5px; color: var(--cream-2); }
 .tut-dots { display: flex; justify-content: center; gap: 4px; }
@@ -423,7 +423,7 @@ input[type='checkbox']:checked::after { transform: translateX(22px); }
 .tut-dice { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 360px; }
 .tut-dice-row { display: grid; grid-template-columns: auto 44px 1fr; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; opacity: 0.45; transition: all 0.3s; }
 .tut-dice-row.on { opacity: 1; background: rgba(233, 165, 20, 0.14); }
-.tut-dice-row b { font-family: var(--display); font-size: 26px; text-align: center; }
+.tut-dice-row b { font-family: "BT Emoji", var(--display); font-size: 26px; text-align: center; }
 .tut-dice-row b.bonus { color: var(--turmeric-2); }
 .tut-dice-row span { font-size: 14px; color: var(--cream-2); }
 .tut-bars { display: flex; flex-direction: column; gap: 4px; }
@@ -527,7 +527,7 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .mode-card.leaf { background: linear-gradient(150deg, #5e8f2a, #2c4f12); }
 .continue-card { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 8px; border-radius: 20px; background: linear-gradient(120deg, rgba(233, 165, 20, 0.25), rgba(122, 28, 43, 0.5)); border: 1px solid rgba(246, 195, 67, 0.4); box-shadow: var(--shadow); }
 .continue-main { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 56px; padding: 4px; }
-.continue-main b { font-family: var(--display); font-size: 18px; }
+.continue-main b { font-family: "BT Emoji", var(--display); font-size: 18px; }
 .continue-icon { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--turmeric); color: #2b1306; flex: none; }
 .goals { position: relative; gap: 8px; }
 .goals-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -542,9 +542,9 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .festive-cta { background: linear-gradient(120deg, rgba(217, 84, 30, 0.3), rgba(35, 28, 86, 0.5)); }
 .next-match .vs { display: flex; align-items: center; justify-content: space-around; gap: 8px; font-weight: 800; }
 .next-match .vs span { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; }
-.next-match .vs b { color: var(--turmeric-2); font-family: var(--display); }
+.next-match .vs b { color: var(--turmeric-2); font-family: "BT Emoji", var(--display); }
 .champ-card { text-align: center; padding: 20px; border-radius: 22px; background: linear-gradient(160deg, rgba(233, 165, 20, 0.3), rgba(122, 28, 43, 0.5)); display: flex; flex-direction: column; gap: 8px; align-items: center; }
-.champ-card h2 { margin: 0; font-family: var(--display); }
+.champ-card h2 { margin: 0; font-family: "BT Emoji", var(--display); }
 .bracket { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; scroll-snap-type: x proximity; }
 .bracket-round { flex: 1 0 148px; display: flex; flex-direction: column; justify-content: space-around; gap: 10px; scroll-snap-align: start; }
 .bracket-round h4 { margin: 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
@@ -555,8 +555,8 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .bm-row.won { font-weight: 800; color: var(--turmeric-2); }
 .bm-row.out { opacity: 0.5; text-decoration: line-through; }
 .bm-av { width: 24px; text-align: center; }
-.pp-num { font-size: 13px; font-weight: 800; fill: rgba(43, 15, 18, 0.55); font-family: var(--font); }
-.pp-top { font-size: 12px; font-weight: 800; fill: #8e1b2c; font-family: var(--display); }
+.pp-num { font-size: 13px; font-weight: 800; fill: rgba(43, 15, 18, 0.55); font-family: "BT Emoji", var(--font); }
+.pp-top { font-size: 12px; font-weight: 800; fill: #8e1b2c; font-family: "BT Emoji", var(--display); }
 .pp-token { transition: transform 0.13s ease-out; }
 .reduced .pp-token { transition: none; }
 .pp-start { display: flex; justify-content: center; gap: 8px; min-height: 18px; }
