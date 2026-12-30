@@ -124,7 +124,7 @@ export function Home({ user, go, saved, onContinue, onDiscard }: { user: PublicU
     { id: 'friends-room', title: 'Play with Friends', sub: 'Private room · code or link', icon: 'users', tone: 'maroon', needsOnline: true },
     { id: 'bots', title: 'Play with Bots', sub: 'Five levels, Beginner → Expert', icon: 'bot', tone: 'turmeric' },
     { id: 'quick', title: 'Quick Match', sub: 'Random opponents online', icon: 'bolt', tone: 'green', needsOnline: true },
-    { id: 'local', title: 'Local Multiplayer', sub: 'Pass and play on one device', icon: 'device', tone: 'indigo' },
+    { id: 'local', title: 'Local Multiplayer', sub: 'Pass and play · 2–6 players', icon: 'device', tone: 'indigo' },
     { id: 'tournament', title: 'Tournament', sub: '4 or 8 players · knockout', icon: 'trophy', tone: 'saffron' },
     { id: 'parama', title: 'Paramapadham', sub: 'பரமபதம் · snakes & ladders', icon: 'ladder', tone: 'leaf' },
   ];
@@ -255,7 +255,7 @@ export function RulesPicker({ rules, onChange, disabled, players, onPlayers }: {
       )}
     </div>
     <div className="card">
-      <button className="list-row plain" onClick={() => setOpen(!open)}><span className="grow"><b>House rules</b> <span className="muted small">{Object.keys(rules).some((k) => (rules as any)[k] !== (DEFAULT_RULES as any)[k]) ? 'custom' : 'traditional defaults'}</span></span><span>{open ? '▴' : '▾'}</span></button>
+      <button className="list-row plain" onClick={() => setOpen(!open)}><span className="grow"><b>House rules</b> <span className="muted small">{Object.keys(rules).some((k) => k !== 'board' && (rules as any)[k] !== (DEFAULT_RULES as any)[k]) ? 'custom' : 'traditional defaults'}</span></span><span>{open ? '▴' : '▾'}</span></button>
       {open && RULE_VARIANTS.filter((v) => v.key !== 'board').map((v) => {
         const cur = (rules as any)[v.key] ?? (DEFAULT_RULES as any)[v.key];
         return (

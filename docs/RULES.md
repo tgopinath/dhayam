@@ -37,7 +37,7 @@ setting**. Each decision is listed below.
 | Rule | Default | Basis | Configurable |
 | --- | --- | --- | --- |
 | Board | 7×7 grid; four homes at the middle of each side; centre is the goal | PO, BP | — |
-| Players | 2–4; with 2 players they sit opposite | PO | room seats |
+| Players | 2–4; with 2 players they sit opposite (5–6 only on the Big table, see below) | PO | room seats |
 | Tokens | 4 each | PO, BP, CW (DW mentions 6/8/12 in long formats) | `tokensPerPlayer` 2 / 4 / 6 |
 | Throw | Two 4-sided dayakattai with faces 0,1,2,3; value = sum; two blanks = 12 → values 1–6 and 12 | PO, DW | `doubleBlankValue` |
 | Entry | Only a **1 ("thayam")** brings a token onto its home square | PO, DW | `entryValues` |
@@ -70,10 +70,29 @@ setting**. Each decision is listed below.
 7. **Cowrie-shell variant** (BP/CW: 4 shells, values 1–4 and 8) is not offered, because the brief asked for
    the dayakattai game and the shell mapping differs between sources.
 
-## Player count
+## Player count and the Big table (5–6 players)
 
-Thaayam is played by 2–4 people, one per side (with four, sometimes as two teams). Both boards here —
-the 7×7 square and the plus — have exactly four homes, so the app does not offer 5 or 6 players.
+Thaayam is played by 2–4 people, one per side (with four, sometimes as two teams). We found no source
+for a traditional five- or six-player board: the sources above describe square boards (5×5, 7×7, and
+larger odd sizes) and the four-armed cross, all with four homes. So the 7×7 and plus boards stay at 2–4.
+
+For 5 or 6 players the app offers the **Big table**, labelled in the app as our own variant. It keeps the
+7×7 board's structure and changes only the shape:
+
+| | 7×7 square | Big table |
+| --- | --- | --- |
+| Board | 49 squares, 4 sides | 61 hexagonal squares (hexagon of radius 4), 6 sides |
+| Homes | middle of each side | middle of each side |
+| Outer ring | 24 squares, homes 6 apart | 24 squares, homes 4 apart |
+| Route | outer ring anticlockwise → inner rings alternating direction → centre (49 steps) | the same spiral: outer 24 anticlockwise, 18 clockwise, 12 anticlockwise, 6 clockwise, centre (61 steps) |
+| Turn-in | from the square one behind home | from the square one behind home |
+| Safe squares | 4 homes + 4 corners of the 2nd ring | 6 homes + 6 corners of the 2nd ring |
+| Seats | 2 opposite, 3, 4 | 2 opposite, 3 on alternate sides, 4, 5, 6 |
+
+Every other rule (throws, entry on a 1, extra throws, cutting, the cut-before-going-inside gate, exact
+finish, Saa Boo Three, house-rule switches) is unchanged. Each side's route is the same route turned 60°,
+so every seat is equally far from the centre. With 5 players one home is left empty. Because the route
+is 61 steps, a Big table game is longer than a 7×7 game.
 
 ## Paramapadham (separate mode)
 

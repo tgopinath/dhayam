@@ -577,7 +577,7 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .board-pick.three button { padding: 10px 4px; font-size: 13px; text-align: center; }
 .board-pick .muted.tiny { font-weight: 500; }
 .board-note { padding: 0 14px 12px; margin: 0; line-height: 1.4; }
-.route-hex { display: block; width: 100%; max-width: 380px; margin: 0 auto; background: #4a1f14; border-radius: 14px; }
+.route-hex { display: block; flex: none; aspect-ratio: 260 / 236; height: auto; width: 100%; max-width: 380px; margin: 0 auto; background: #4a1f14; border-radius: 14px; }
 .route-hex polygon { fill: var(--cream); }
 .route-hex .inner polygon { fill: #ead0a0; }
 .route-hex .safe polygon { stroke: var(--maroon-2); stroke-width: 2; }

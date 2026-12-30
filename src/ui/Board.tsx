@@ -25,6 +25,7 @@ function yardPos(side: number, i: number, count: number) {
 const HU = 48;
 const HEX_APOTHEM = (6 + 0.87) * HU; // centre → middle of the board's outer edge
 const HEX_TRAY = HEX_APOTHEM + 44;
+const HEX_MARGIN = 66; // the hexagon and its trays need less frame than the square's corner yards
 /** Unit vector from the centre towards side `s`'s home (side 0 = straight down, then anticlockwise). */
 const hexDir = (s: number) => ({ x: Math.sin((s * Math.PI) / 3), y: Math.cos((s * Math.PI) / 3) });
 function hexYardPos(side: number, i: number, count: number) {
@@ -240,6 +241,7 @@ export const Board = memo(function Board(p: Props) {
   };
   const yardAt = (side: number, i: number, count: number) => (hex ? hexYardPos(side, i, count) : yardPos(side, i, count));
   const marks = hex || !!p.shapeMarks;
+  const m = hex && !t.deco ? HEX_MARGIN : M; // frame margin round the grid (festival boards keep room for their corner art)
   const markOf = (seat: number) => (marks ? PLAYER_MARKS[state.players[seat].side % PLAYER_MARKS.length] : undefined);
   const turnSeat = state.turn.seat;
   const turnSide = state.players[turnSeat].side;
@@ -340,7 +342,7 @@ export const Board = memo(function Board(p: Props) {
   };
 
   return (
-    <svg className={`board ${bursts.length && !p.reducedMotion ? 'jolt' : ''}`} viewBox={`${BOARD_VIEW.x} ${BOARD_VIEW.y} ${BOARD_VIEW.size} ${BOARD_VIEW.size}`} role="img" aria-label={plus ? 'Dhayam plus-shaped board' : hex ? 'Dhayam Big table: six-sided board with six homes' : 'Dhayam 7 by 7 board'}>
+    <svg className={`board ${bursts.length && !p.reducedMotion ? 'jolt' : ''}`} viewBox={`${-m} ${-m} ${W + 2 * m} ${W + 2 * m}`} role="img" aria-label={plus ? 'Dhayam plus-shaped board' : hex ? 'Dhayam Big table: six-sided board with six homes' : 'Dhayam 7 by 7 board'}>
       <defs>
         <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor={t.frame} />
@@ -395,11 +397,14 @@ export const Board = memo(function Board(p: Props) {
         </linearGradient>
       </defs>
       <g transform={`rotate(${rot} ${W / 2} ${W / 2})`}>
-        <rect x={-M + 6} y={-M + 6} width={W + 2 * M - 12} height={W + 2 * M - 12} rx={36} fill="url(#wood)" />
-        <rect x={-M + 6} y={-M + 6} width={W + 2 * M - 12} height={W + 2 * M - 12} rx={36} fill="url(#grain)" />
-        <rect x={-M + 6} y={-M + 6} width={W + 2 * M - 12} height={W + 2 * M - 12} rx={36} fill="url(#frameVignette)" />
-        <rect x={-M + 7.5} y={-M + 7.5} width={W + 2 * M - 15} height={W + 2 * M - 15} rx={35} fill="none" stroke="url(#bevel)" strokeWidth={3} />
-        <rect x={-M + 18} y={-M + 18} width={W + 2 * M - 36} height={W + 2 * M - 36} rx={26} fill="none" stroke="url(#inlay)" strokeWidth={1.6} opacity={0.4} strokeDasharray="1 7" strokeLinecap="round" />
+        {/* the wooden frame stays upright whichever seat the board is turned to */}
+        <g transform={`rotate(${-rot} ${W / 2} ${W / 2})`}>
+          <rect x={-m + 6} y={-m + 6} width={W + 2 * m - 12} height={W + 2 * m - 12} rx={36} fill="url(#wood)" />
+          <rect x={-m + 6} y={-m + 6} width={W + 2 * m - 12} height={W + 2 * m - 12} rx={36} fill="url(#grain)" />
+          <rect x={-m + 6} y={-m + 6} width={W + 2 * m - 12} height={W + 2 * m - 12} rx={36} fill="url(#frameVignette)" />
+          <rect x={-m + 7.5} y={-m + 7.5} width={W + 2 * m - 15} height={W + 2 * m - 15} rx={35} fill="none" stroke="url(#bevel)" strokeWidth={3} />
+          <rect x={-m + 18} y={-m + 18} width={W + 2 * m - 36} height={W + 2 * m - 36} rx={26} fill="none" stroke="url(#inlay)" strokeWidth={1.6} opacity={0.4} strokeDasharray="1 7" strokeLinecap="round" />
+        </g>
         {t.deco && <FestiveDeco kind={t.deco} plus={plus} rotate={rot} />}
         {/* yard trays */}
         {hex && SIDES.map((side) => {
@@ -435,14 +440,14 @@ export const Board = memo(function Board(p: Props) {
               const pt = centerOf(cell);
               return (
                 <g key={`${r}-${c}`}>
-                  <polygon points={hexCorners(pt.x, pt.y, HU - 3)} transform={`rotate(30 ${pt.x} ${pt.y})`} fill={fill} opacity={homeSide !== undefined ? 0.92 : 1} />
-                  <polygon points={hexCorners(pt.x, pt.y, HU - 3)} transform={`rotate(30 ${pt.x} ${pt.y})`} fill="url(#cellHi)" />
+                  <polygon points={hexCorners(pt.x, pt.y, HU - 3)} fill={fill} opacity={homeSide !== undefined ? 0.92 : 1} />
+                  <polygon points={hexCorners(pt.x, pt.y, HU - 3)} fill="url(#cellHi)" />
                 </g>
               );
             })}
             {/* zig-zag borders round the second and third rings (the inner gate) */}
-            <path d={hexRingBorder(g.cells, 1, centerOf)} fill="none" stroke={t.line} strokeWidth={5} strokeLinecap="round" opacity={0.75} />
-            <path d={hexRingBorder(g.cells, 2, centerOf)} fill="none" stroke={t.line} strokeWidth={4} strokeLinecap="round" opacity={0.6} />
+            <path d={hexRingBorder(g.cells, 1, centerOf)} fill="none" stroke="url(#inlay)" strokeWidth={4} strokeLinecap="round" opacity={0.85} />
+            <path d={hexRingBorder(g.cells, 2, centerOf)} fill="none" stroke="url(#inlay)" strokeWidth={3} strokeLinecap="round" opacity={0.6} />
             {/* home marks, so seats can be told apart without colour */}
             {SIDES.map((side) => {
               if (!sideColor.get(side)) return null;
@@ -549,7 +554,7 @@ export const Board = memo(function Board(p: Props) {
           const can = p.canAct && (pl.step < 0 ? yardEnterable.has(pl.seat) : movable.has(pl.id));
           return (
             <g key={pl.id} onClick={() => tap(pl.id, pl.seat, pl.step)} style={{ cursor: can ? 'pointer' : 'default' }} role="button" aria-label={`${pc.name} token ${pl.step < 0 ? 'in yard' : pl.step === FINISH_STEP ? 'home' : `on square ${pl.step + 1}`}`}>
-              <circle cx={pl.x} cy={pl.y} r={34 * tk} fill="transparent" />
+              <circle cx={pl.x} cy={pl.y} r={hex ? HU * 0.86 : 34 * tk} fill="transparent" />
               <Token color={pc.color} style={p.tokenStyle} x={pl.x} y={pl.y} glow={can} selected={p.selected === pl.id} dim={pl.step === FINISH_STEP} scale={tk} mark={markOf(pl.seat)} rot={rot} />
             </g>
           );
