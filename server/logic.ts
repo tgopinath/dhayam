@@ -9,10 +9,10 @@
  */
 import { randomInt } from 'node:crypto';
 import {
-  EngineError, applyAction, createGame, randomFaces, type Action, type BotLevel, type GameEvent, type GameState, type PlayerInit,
+  EngineError, applyAction, createGame, maxPlayersFor, randomFaces, type Action, type BotLevel, type GameEvent, type GameState, type PlayerInit,
 } from '../src/engine/index.js';
 import { BOT_AVATARS, BOT_NAMES, chooseMove, thinkingDelay } from '../src/ai/bot.js';
-import { DEFAULT_ROOM_SETTINGS, EMOJIS, QUICK_CHAT, levelForXp, type PublicUser, type ResultSummary, type RoomSettings } from '../src/net/protocol.js';
+import { DEFAULT_ROOM_SETTINGS, EMOJIS, QUICK_CHAT, levelForXp, type PublicUser, type ResultSummary, type RoomSettings, type TableSize } from '../src/net/protocol.js';
 import { BOT_ELO, eloChanges } from './rating.js';
 
 // ───────────────────────── documents ─────────────────────────
@@ -188,7 +188,7 @@ const humanSeat = (r: RoomDoc, uid: string) => r.seats.findIndex((s) => s.kind =
 const isConnected = (r: RoomDoc, uid: string, now: number) => now - (r.seen[uid] ?? 0) < 30_000;
 
 export function sanitizeSettings(s: any): RoomSettings {
-  const maxPlayers = [2, 3, 4].includes(Number(s?.maxPlayers)) ? (Number(s.maxPlayers) as 2 | 3 | 4) : 4;
+  const maxPlayers = [2, 3, 4, 5, 6].includes(Number(s?.maxPlayers)) ? (Number(s.maxPlayers) as TableSize) : 4;
   const rules: any = {};
   const r = s?.rules ?? {};
   if ([2, 4, 6].includes(r.tokensPerPlayer)) rules.tokensPerPlayer = r.tokensPerPlayer;
@@ -196,7 +196,9 @@ export function sanitizeSettings(s: any): RoomSettings {
   if (['circle', 'block'].includes(r.innerGate)) rules.innerGate = r.innerGate;
   if (['first', 'all'].includes(r.playUntil)) rules.playUntil = r.playUntil;
   if (['saaBooThree', 'seat'].includes(r.turnOrder)) rules.turnOrder = r.turnOrder;
-  if (['square', 'plus'].includes(r.board)) rules.board = r.board;
+  if (['square', 'plus', 'hex'].includes(r.board)) rules.board = r.board;
+  // Five or six seats only fit the six-home Big table board.
+  if (maxPlayers > maxPlayersFor(rules.board)) rules.board = 'hex';
   return {
     maxPlayers,
     privacy: s?.privacy === 'public' ? 'public' : 'private',
@@ -701,11 +703,14 @@ export async function finalize(ctx: Ctx, r: RoomDoc, abandoned: boolean) {
 
 // ───────────────────────── quick match ─────────────────────────
 
+/** Quick-match queues, one per table size; 5 and 6 are played on the Big table board. */
+export const QUEUE_SIZES = [2, 3, 4, 5, 6];
+
 export async function queueJoin(ctx: Ctx, players: number, botFill: BotLevel | null) {
-  if (![2, 3, 4].includes(players)) throw new GameError('size', 'Choose 2, 3 or 4 players');
+  if (!QUEUE_SIZES.includes(players)) throw new GameError('size', 'Choose 2 to 6 players');
   const u = await me(ctx);
   if (u.room) throw new GameError('inroom', 'Leave your room first');
-  for (const size of [2, 3, 4]) {
+  for (const size of QUEUE_SIZES) {
     const q = await ctx.repo.getQueue(size);
     const before = q.entries.length;
     q.entries = q.entries.filter((e) => e.uid !== u.uid && ctx.now - e.since < 10 * 60_000);
@@ -718,7 +723,7 @@ export async function queueJoin(ctx: Ctx, players: number, botFill: BotLevel | n
 }
 
 export async function queueLeave(ctx: Ctx) {
-  for (const size of [2, 3, 4]) {
+  for (const size of QUEUE_SIZES) {
     const q = await ctx.repo.getQueue(size);
     const n = q.entries.length;
     q.entries = q.entries.filter((e) => e.uid !== ctx.uid);
@@ -728,6 +733,7 @@ export async function queueLeave(ctx: Ctx) {
 
 /** Pair waiting players; after BOT_FILL_MS the oldest waiter's bot preference fills the gaps. */
 export async function matchMaybe(ctx: Ctx, size: number): Promise<{ waiting: number; code: string | null }> {
+  if (!QUEUE_SIZES.includes(size)) throw new GameError('size', 'Choose 2 to 6 players');
   const q = await ctx.repo.getQueue(size);
   const oldest = q.entries[0];
   const botsOk = oldest && oldest.botFill && ctx.now - oldest.since >= BOT_FILL_MS;

@@ -19,8 +19,11 @@ export interface PublicUser {
   createdAt: string;
 }
 
+/** Seats at a table: 2–4 on the square and plus boards, 5–6 only on the Big table (hex) board. */
+export type TableSize = 2 | 3 | 4 | 5 | 6;
+
 export interface RoomSettings {
-  maxPlayers: 2 | 3 | 4;
+  maxPlayers: TableSize;
   privacy: 'private' | 'public';
   turnSeconds: number; // 0 = no timer
   reconnectSeconds: number;
@@ -95,7 +98,7 @@ export type ClientMsg =
   | { t: 'voice.join' }
   | { t: 'voice.leave' }
   | { t: 'rtc'; to: string; data: unknown }
-  | { t: 'match.queue'; players: 2 | 3 | 4; botFill: BotLevel | null }
+  | { t: 'match.queue'; players: TableSize; botFill: BotLevel | null }
   | { t: 'match.cancel' }
   | { t: 'invite'; userId: string }
   | { t: 'ping'; at: number };

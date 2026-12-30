@@ -9,7 +9,7 @@ import {
   addDoc, collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDoc, where, type Unsubscribe,
 } from 'firebase/firestore';
 import { legalMoves, type GameEvent, type GameState } from '../engine';
-import type { ClientMsg, PublicUser, ResultSummary, RoomView, SeatView, ServerMsg } from '../net/protocol';
+import type { ClientMsg, PublicUser, ResultSummary, RoomView, SeatView, ServerMsg, TableSize } from '../net/protocol';
 import { levelForXp } from '../net/protocol';
 import { ApiError, call, fb, firebaseConfigured } from './firebase';
 
@@ -294,7 +294,7 @@ class Net {
     }
   }
 
-  private async queue(players: 2 | 3 | 4, botFill: Parameters<Net['send']>[0] extends { botFill: infer B } ? B : any) {
+  private async queue(players: TableSize, botFill: Parameters<Net['send']>[0] extends { botFill: infer B } ? B : any) {
     this.stopQueue();
     this.queueSize = players;
     const r = await this.call('queue', { players, botFill });

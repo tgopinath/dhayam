@@ -219,6 +219,62 @@ describe('rooms on Firestore logic', () => {
   });
 });
 
+describe('Big table rooms (5–6 seats)', () => {
+  it('a 6-seat room uses the Big table board, seats three people + three bots and plays to the end', async () => {
+    const repo = new MemRepo();
+    const a = await player(repo, 'ua', 'Oviya');
+    const b = await player(repo, 'ub', 'Pari');
+    const c = await player(repo, 'uc', 'Ravi');
+    const { code } = await createRoom(ctxFor(repo, 'ua'), { settings: { maxPlayers: 6, turnSeconds: 0, rules: { board: 'square', tokensPerPlayer: 2, turnOrder: 'seat' } } });
+    const r0 = repo.rooms.get(code)!;
+    expect(r0.seats.length).toBe(6);
+    expect(r0.settings.rules.board).toBe('hex'); // 6 seats force the six-home board
+    await join(ctxFor(repo, 'ub'), code);
+    await join(ctxFor(repo, 'uc'), code);
+    for (const seat of [3, 4, 5]) await a.do('addBot', { seat, level: seat === 5 ? 'expert' : 'medium' });
+    await b.do('ready', { ready: true });
+    await c.do('ready', { ready: true });
+    await a.do('start');
+    const st = parseState(repo.rooms.get(code)!)!;
+    expect(st.players.length).toBe(6);
+    expect(st.rules.board).toBe('hex');
+    expect(st.players.map((p) => p.side)).toEqual([0, 1, 2, 3, 4, 5]);
+    const done = await playOut(repo, code, ['ua', 'ub', 'uc']);
+    expect(done.status).toBe('finished');
+    expect(done.result!.ranking.length).toBe(6);
+    expect(done.result!.rated).toBe('pvp');
+  }, 60000);
+
+  it('5 seats are allowed; 7 are not; shrinking back to 4 seats needs the extra seats free', async () => {
+    const repo = new MemRepo();
+    const a = await player(repo, 'ua', 'Selvi');
+    const { code } = await createRoom(ctxFor(repo, 'ua'), { settings: { maxPlayers: 5 } });
+    expect(repo.rooms.get(code)!.seats.length).toBe(5);
+    expect(repo.rooms.get(code)!.settings.rules.board).toBe('hex');
+    await a.do('addBot', { seat: 4, level: 'easy' });
+    await a.expectErr('settings', { settings: { maxPlayers: 4, rules: { board: 'square' } } }, 'seats');
+    await a.do('removeBot', { seat: 4 });
+    await a.do('settings', { settings: { maxPlayers: 4, rules: { board: 'square' } } });
+    expect(repo.rooms.get(code)!.seats.length).toBe(4);
+    expect(repo.rooms.get(code)!.settings.rules.board).toBe('square');
+    await player(repo, 'ub', 'Uma');
+    const { code: c7 } = await createRoom(ctxFor(repo, 'ub'), { settings: { maxPlayers: 7 as any } });
+    expect(repo.rooms.get(c7)!.seats.length).toBe(4); // an invalid size falls back to the default
+  });
+
+  it('quick match has 5- and 6-player tables that bot-fill on the Big table', async () => {
+    const repo = new MemRepo();
+    await player(repo, 'ua', 'Tamil');
+    await queueJoin(ctxFor(repo, 'ua'), 6, 'medium');
+    clock += BOT_FILL_MS + 1;
+    const f = await matchMaybe(ctxFor(repo, 'ua'), 6);
+    const room = repo.rooms.get(f.code!)!;
+    expect(room.seats.filter((s) => s.kind === 'bot').length).toBe(5);
+    expect(parseState(room)!.rules.board).toBe('hex');
+    await expect(queueJoin(ctxFor(repo, 'ub'), 7, null)).rejects.toMatchObject({ code: 'size' });
+  });
+});
+
 describe('rating', () => {
   it('pairwise Elo is zero-sum for equal ratings and rewards the winner', () => {
     const ch = eloChanges([1200, 1200, 1200], [1, 0, 2]);

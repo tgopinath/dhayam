@@ -1,5 +1,5 @@
 /**
- * Voice chat: a WebRTC audio mesh between the people in a room (up to 4), signalled through the
+ * Voice chat: a WebRTC audio mesh between the people in a room (up to 6), signalled through the
  * game server. Audio flows peer-to-peer; the server only relays offers/answers/ICE candidates.
  */
 import { net } from './net';
