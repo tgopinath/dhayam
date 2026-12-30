@@ -387,7 +387,8 @@ const STEPS: { title: string; art: () => JSX.Element; body: ReactNode[] | ((k: B
 
 export function Tutorial({ onClose, onPractice, board: initialBoard = 'square' }: { onClose: () => void; onPractice?: (board: BoardKind) => void; board?: BoardKind }) {
   const [i, setI] = useState(0);
-  const [board, setBoard] = useState<BoardKind>(initialBoard);
+  // The diagrams teach the two traditional boards; the Big table uses the same rules as the 7×7 (see How to play).
+  const [board, setBoard] = useState<BoardKind>(initialBoard === 'hex' ? 'square' : initialBoard);
   const body = typeof STEPS[i].body === 'function' ? (STEPS[i].body as (k: BoardKind) => ReactNode[])(board) : (STEPS[i].body as ReactNode[]);
   const step = STEPS[i];
   const Art = step.art;

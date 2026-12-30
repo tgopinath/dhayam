@@ -1,6 +1,7 @@
 /** On-device settings and offline game history (online stats live on the server). */
 import { useEffect, useState } from 'react';
 import type { BotLevel } from '../engine';
+import type { TableSize } from '../net/protocol';
 
 export type BoardTheme = 'rosewood' | 'sandalwood' | 'granite' | 'banana' | 'pongal' | 'deepavali';
 export type TokenStyle = 'classic' | 'brass' | 'shell' | 'lotus';
@@ -16,10 +17,12 @@ export interface Settings {
   botLevel: BotLevel;
   turnSeconds: number;
   privacy: 'private' | 'public';
-  playerCount: 2 | 3 | 4;
+  playerCount: TableSize;
   localNames: string[];
   passDevice: boolean;
   showRoute: boolean;
+  /** draw a shape (● ▲ ■ ◆ ✚ ★) on every token — always on for the Big table board */
+  shapeMarks: boolean;
   annotateSeconds: number;
 }
 
@@ -85,6 +88,7 @@ const DEFAULTS: Settings = {
   localNames: ['Player 1', 'Player 2', 'Player 3', 'Player 4'],
   passDevice: true,
   showRoute: true,
+  shapeMarks: false,
   annotateSeconds: 4,
 };
 

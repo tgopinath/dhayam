@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { FINISH_STEP, cellOf, geometry, isSafe, ringOf, targetStep, type Cell, type GameEvent, type GameState, type Move } from '../engine';
+import { PLAYER_MARKS, cellOf, geometry, hexPoint, isSafe, ringOf, targetStep, type Cell, type GameEvent, type GameState, type Move, type PlayerMark } from '../engine';
 import { THEMES, type BoardTheme, type TokenStyle } from './store';
 import { sfx } from './sound';
 import { FestiveDeco } from './Festive';
@@ -18,6 +18,68 @@ function yardPos(side: number, i: number, count: number) {
     case 1: return { x: out, y: mid - off };
     case 2: return { x: mid - off, y: -M / 2 + 4 };
     default: return { x: -M / 2 + 4, y: mid + off };
+  }
+}
+
+/* Big table (hex) layout: cell circumradius in board units, and how far out the yard trays sit. */
+const HU = 48;
+const HEX_APOTHEM = (6 + 0.87) * HU; // centre → middle of the board's outer edge
+const HEX_TRAY = HEX_APOTHEM + 44;
+/** Unit vector from the centre towards side `s`'s home (side 0 = straight down, then anticlockwise). */
+const hexDir = (s: number) => ({ x: Math.sin((s * Math.PI) / 3), y: Math.cos((s * Math.PI) / 3) });
+function hexYardPos(side: number, i: number, count: number) {
+  const d = hexDir(side);
+  const off = (i - (count - 1) / 2) * 44;
+  // along the edge = the normal turned 90°
+  return { x: W / 2 + d.x * HEX_TRAY + d.y * off, y: W / 2 + d.y * HEX_TRAY - d.x * off };
+}
+const hexCorners = (cx: number, cy: number, r: number) =>
+  Array.from({ length: 6 }, (_, i) => {
+    const a = (Math.PI / 3) * i + Math.PI / 6;
+    return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
+  }).join(' ');
+
+/** SVG path of the edges between ring `inner` (0 = outer ring) and the ring outside it. */
+function hexRingBorder(cells: Cell[], inner: number, centerOf: (c: Cell) => { x: number; y: number }) {
+  const ringSet = new Set(cells.filter((c) => ringOf(c, 'hex') === inner).map(([r, c]) => r * 32 + c));
+  const dirs = [[0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1], [1, 0]]; // [drow, dcol]
+  let d = '';
+  for (const cell of cells) {
+    if (ringOf(cell, 'hex') !== inner - 1) continue;
+    const a = centerOf(cell);
+    for (const [dr, dc] of dirs) {
+      const nb: Cell = [cell[0] + dr, cell[1] + dc];
+      if (!ringSet.has(nb[0] * 32 + nb[1])) continue;
+      const b = centerOf(nb);
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const px = (-(b.y - a.y) / len) * (HU / 2), py = ((b.x - a.x) / len) * (HU / 2);
+      d += `M${(mx + px).toFixed(1)} ${(my + py).toFixed(1)}L${(mx - px).toFixed(1)} ${(my - py).toFixed(1)}`;
+    }
+  }
+  return d;
+}
+
+/** Small shape that tells each side apart without relying on colour. */
+export function MarkShape({ mark, r = 8, fill = '#fff8e6', stroke = '#2b120b' }: { mark: PlayerMark; r?: number; fill?: string; stroke?: string }) {
+  const sw = Math.max(1.2, r * 0.22);
+  switch (mark) {
+    case 'circle': return <circle r={r * 0.8} fill={fill} stroke={stroke} strokeWidth={sw} />;
+    case 'triangle': return <polygon points={`0,${-r} ${r * 0.95},${r * 0.7} ${-r * 0.95},${r * 0.7}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />;
+    case 'square': return <rect x={-r * 0.72} y={-r * 0.72} width={r * 1.44} height={r * 1.44} fill={fill} stroke={stroke} strokeWidth={sw} />;
+    case 'diamond': return <polygon points={`0,${-r} ${r * 0.8},0 0,${r} ${-r * 0.8},0`} fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />;
+    case 'plus': {
+      const a = r * 0.34;
+      return <polygon points={`${-a},${-r} ${a},${-r} ${a},${-a} ${r},${-a} ${r},${a} ${a},${a} ${a},${r} ${-a},${r} ${-a},${a} ${-r},${a} ${-r},${-a} ${-a},${-a}`} fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />;
+    }
+    default: {
+      const pts = Array.from({ length: 10 }, (_, i) => {
+        const rr = i % 2 ? r * 0.45 : r * 1.05;
+        const a = (Math.PI / 5) * i - Math.PI / 2;
+        return `${(rr * Math.cos(a)).toFixed(1)},${(rr * Math.sin(a)).toFixed(1)}`;
+      }).join(' ');
+      return <polygon points={pts} fill={fill} stroke={stroke} strokeWidth={sw} strokeLinejoin="round" />;
+    }
   }
 }
 
@@ -42,10 +104,13 @@ interface Props {
   events: GameEvent[];
   rotateSide: number;
   showRoute: boolean;
+  /** draw each side's shape on its tokens (always on for the Big table) */
+  shapeMarks?: boolean;
 }
 
 /** Displayed steps lag behind the real state so tokens hop square-by-square. */
 function useAnimatedSteps(state: GameState, speed: number, reduced: boolean) {
+  const FINISH_STEP = geometry(state.rules.board).finish;
   const [shown, setShown] = useState<Record<string, number>>(() => Object.fromEntries(state.tokens.map((t) => [t.id, t.step])));
   const target = useMemo(() => Object.fromEntries(state.tokens.map((t) => [t.id, t.step])), [state.tokens]);
   const ref = useRef(shown);
@@ -93,7 +158,7 @@ function useAnimatedSteps(state: GameState, speed: number, reduced: boolean) {
   return shown;
 }
 
-function Token({ color, style, x, y, glow, selected, dim, label, scale = 1 }: { color: string; style: TokenStyle; x: number; y: number; glow: boolean; selected: boolean; dim: boolean; label?: string; scale?: number }) {
+function Token({ color, style, x, y, glow, selected, dim, label, scale = 1, mark, rot = 0 }: { color: string; style: TokenStyle; x: number; y: number; glow: boolean; selected: boolean; dim: boolean; label?: string; scale?: number; mark?: PlayerMark; rot?: number }) {
   const r = 22;
   return (
     <g className={`token ${glow ? 'glow' : ''} ${selected ? 'sel' : ''}`} style={{ transform: `translate(${x}px, ${y}px) scale(${scale})`, opacity: dim ? 0.55 : 1 }}>
@@ -135,6 +200,7 @@ function Token({ color, style, x, y, glow, selected, dim, label, scale = 1 }: { 
       )}
       {style !== 'classic' && <ellipse rx={r * 0.95} ry={r * 0.8} fill="url(#tokShine)" pointerEvents="none" />}
       </g>
+      {mark && <g transform={`rotate(${-rot})`} pointerEvents="none"><MarkShape mark={mark} r={9} /></g>}
       {selected && <circle r={r + 4} fill="none" stroke="#fff8e6" strokeWidth={3} strokeDasharray="6 5" className="spin" />}
       {label && <text y={5} textAnchor="middle" className="token-label">{label}</text>}
     </g>
@@ -157,12 +223,24 @@ export const Board = memo(function Board(p: Props) {
   const shown = useAnimatedSteps(state, p.speed, p.reducedMotion);
   const g = geometry(state.rules.board);
   const plus = g.kind === 'plus';
-  const S = W / g.size; // cell size
-  const k = S / 100; // marker scale
-  const tk = plus ? 0.74 : 1; // token scale
+  const hex = g.kind === 'hex';
+  const FINISH_STEP = g.finish;
+  const SIDES = Array.from({ length: g.sides }, (_, i) => i);
+  const S = W / g.size; // cell size (square / plus)
+  const k = hex ? (HU * 1.5) / 100 : S / 100; // marker scale
+  const tk = plus ? 0.74 : hex ? 0.86 : 1; // token scale
   const CENTER = g.center;
   const PATHS = g.paths;
-  const centerOf = ([r, c]: Cell) => ({ x: c * S + S / 2, y: r * S + S / 2 });
+  const centerOf = ([r, c]: Cell) => {
+    if (hex) {
+      const p0 = hexPoint([r, c]);
+      return { x: W / 2 + p0.x * HU, y: W / 2 + p0.y * HU };
+    }
+    return { x: c * S + S / 2, y: r * S + S / 2 };
+  };
+  const yardAt = (side: number, i: number, count: number) => (hex ? hexYardPos(side, i, count) : yardPos(side, i, count));
+  const marks = hex || !!p.shapeMarks;
+  const markOf = (seat: number) => (marks ? PLAYER_MARKS[state.players[seat].side % PLAYER_MARKS.length] : undefined);
   const turnSeat = state.turn.seat;
   const turnSide = state.players[turnSeat].side;
   const sideColor = useMemo(() => {
@@ -208,7 +286,7 @@ export const Board = memo(function Board(p: Props) {
     const side = state.players[tok.seat].side;
     if (step < 0) {
       const yard = state.tokens.filter((x) => x.seat === tok.seat && (shown[x.id] ?? x.step) < 0);
-      const pos = yardPos(side, yard.indexOf(tok), yard.length);
+      const pos = yardAt(side, yard.indexOf(tok), yard.length);
       placed.push({ id: tok.id, seat: tok.seat, step, ...pos });
       continue;
     }
@@ -226,7 +304,7 @@ export const Board = memo(function Board(p: Props) {
     const i = grp.indexOf(pl.id);
     if (pl.step === FINISH_STEP) {
       const ang = (i / Math.max(1, grp.length)) * Math.PI * 2;
-      const rr = grp.length > 1 ? (plus ? 44 : 26) : 0;
+      const rr = grp.length > 1 ? (plus ? 44 : hex ? 30 : 26) : 0;
       pl.x += Math.cos(ang) * rr;
       pl.y += Math.sin(ang) * rr;
     } else if (i < offs.length) {
@@ -250,7 +328,7 @@ export const Board = memo(function Board(p: Props) {
       })()
     : null;
 
-  const rot = p.rotateSide * 90;
+  const rot = p.rotateSide * (hex ? 60 : 90);
   const tap = (id: string, seat: number, step: number) => {
     if (!p.canAct) return;
     const can = step < 0 ? yardEnterable.has(seat) : movable.has(id);
@@ -262,7 +340,7 @@ export const Board = memo(function Board(p: Props) {
   };
 
   return (
-    <svg className={`board ${bursts.length && !p.reducedMotion ? 'jolt' : ''}`} viewBox={`${BOARD_VIEW.x} ${BOARD_VIEW.y} ${BOARD_VIEW.size} ${BOARD_VIEW.size}`} role="img" aria-label={plus ? "Dhayam plus-shaped board" : "Dhayam 7 by 7 board"}>
+    <svg className={`board ${bursts.length && !p.reducedMotion ? 'jolt' : ''}`} viewBox={`${BOARD_VIEW.x} ${BOARD_VIEW.y} ${BOARD_VIEW.size} ${BOARD_VIEW.size}`} role="img" aria-label={plus ? 'Dhayam plus-shaped board' : hex ? 'Dhayam Big table: six-sided board with six homes' : 'Dhayam 7 by 7 board'}>
       <defs>
         <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor={t.frame} />
@@ -324,14 +402,56 @@ export const Board = memo(function Board(p: Props) {
         <rect x={-M + 18} y={-M + 18} width={W + 2 * M - 36} height={W + 2 * M - 36} rx={26} fill="none" stroke="url(#inlay)" strokeWidth={1.6} opacity={0.4} strokeDasharray="1 7" strokeLinecap="round" />
         {t.deco && <FestiveDeco kind={t.deco} plus={plus} rotate={rot} />}
         {/* yard trays */}
-        {[0, 1, 2, 3].map((side) => {
+        {hex && SIDES.map((side) => {
+          const color = sideColor.get(side);
+          if (!color) return null;
+          const c = hexYardPos(side, 0, 1);
+          const ang = (-side * 60);
+          const len = Math.max(4, state.rules.tokensPerPlayer) * 44 + 24;
+          return (
+            <g key={side} transform={`translate(${c.x} ${c.y}) rotate(${ang})`}>
+              <rect x={-len / 2} y={-30} width={len} height={60} rx={30} fill="rgba(0,0,0,.3)" stroke={color} strokeWidth={side === turnSide ? 4 : 1.5} className={side === turnSide ? 'tray-active' : ''} />
+            </g>
+          );
+        })}
+        {!hex && [0, 1, 2, 3].map((side) => {
           const color = sideColor.get(side);
           if (!color) return null;
           const horiz = side % 2 === 0;
           const c = yardPos(side, 0, 1);
           return <rect key={side} x={c.x - (horiz ? 130 : 34)} y={c.y - (horiz ? 34 : 130)} width={horiz ? 260 : 68} height={horiz ? 68 : 260} rx={34} fill="rgba(0,0,0,.3)" stroke={color} strokeWidth={side === turnSide ? 4 : 1.5} className={side === turnSide ? 'tray-active' : ''} />;
         })}
-        {plus ? (
+        {hex ? (
+          <>
+            {/* hexagonal base */}
+            <polygon points={hexCorners(W / 2, W / 2 + 6, 8.2 * HU)} fill="rgba(0,0,0,.35)" transform={`rotate(30 ${W / 2} ${W / 2 + 6})`} />
+            <polygon points={hexCorners(W / 2, W / 2, 8.1 * HU)} fill={t.line} transform={`rotate(30 ${W / 2} ${W / 2})`} />
+            <polygon points={hexCorners(W / 2, W / 2, 8.1 * HU)} fill="none" stroke="url(#inlay)" strokeWidth={2.5} opacity={0.75} transform={`rotate(30 ${W / 2} ${W / 2})`} />
+            {g.cells.map((cell) => {
+              const [r, c] = cell;
+              const ring = ringOf(cell, 'hex'); // 0 outer … 4 centre
+              const homeSide = SIDES.find((s2) => PATHS[s2][0][0] === r && PATHS[s2][0][1] === c);
+              const fill = homeSide !== undefined && sideColor.get(homeSide) ? sideColor.get(homeSide)! : ring === 0 ? ((r + c) % 2 ? t.cell : t.cell2) : ring === 1 ? t.cell2 : ring === 4 ? t.inner : ring === 2 ? t.inner : t.cell2;
+              const pt = centerOf(cell);
+              return (
+                <g key={`${r}-${c}`}>
+                  <polygon points={hexCorners(pt.x, pt.y, HU - 3)} transform={`rotate(30 ${pt.x} ${pt.y})`} fill={fill} opacity={homeSide !== undefined ? 0.92 : 1} />
+                  <polygon points={hexCorners(pt.x, pt.y, HU - 3)} transform={`rotate(30 ${pt.x} ${pt.y})`} fill="url(#cellHi)" />
+                </g>
+              );
+            })}
+            {/* zig-zag borders round the second and third rings (the inner gate) */}
+            <path d={hexRingBorder(g.cells, 1, centerOf)} fill="none" stroke={t.line} strokeWidth={5} strokeLinecap="round" opacity={0.75} />
+            <path d={hexRingBorder(g.cells, 2, centerOf)} fill="none" stroke={t.line} strokeWidth={4} strokeLinecap="round" opacity={0.6} />
+            {/* home marks, so seats can be told apart without colour */}
+            {SIDES.map((side) => {
+              if (!sideColor.get(side)) return null;
+              const pt = centerOf(PATHS[side][0]);
+              const d = hexDir(side);
+              return <g key={side} transform={`translate(${pt.x + d.x * 26} ${pt.y + d.y * 26}) rotate(${-rot})`} opacity={0.9}><MarkShape mark={PLAYER_MARKS[side]} r={8} /></g>;
+            })}
+          </>
+        ) : plus ? (
           <>
             {/* cross-shaped base */}
             {[[5 * S, 0, 3 * S, W], [0, 5 * S, W, 3 * S]].map(([x, y, w, h], i) => (
@@ -344,7 +464,7 @@ export const Board = memo(function Board(p: Props) {
               const inCentre = r >= 5 && r <= 7 && c >= 5 && c <= 7;
               if (inCentre) return null;
               const homeSide = [0, 1, 2, 3].find((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
-              const laneSide = [0, 1, 2, 3].find((s) => PATHS[s].slice(g.outerLen, 48).some(([a, b]) => a === r && b === c));
+              const laneSide = [0, 1, 2, 3].find((s) => PATHS[s].slice(g.outerLen, FINISH_STEP).some(([a, b]) => a === r && b === c));
               const own = homeSide ?? laneSide;
               const fill = own !== undefined && sideColor.get(own) ? sideColor.get(own)! : (r + c) % 2 ? t.cell : t.cell2;
               return (
@@ -388,7 +508,7 @@ export const Board = memo(function Board(p: Props) {
         )}
         {state.rules.safeSquares.map(([r, c], i) => {
           const pt = centerOf([r, c]);
-          const isHome = [0, 1, 2, 3].some((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
+          const isHome = SIDES.some((s) => PATHS[s][0][0] === r && PATHS[s][0][1] === c);
           return <SafeMark key={i} x={pt.x} y={pt.y} color={isHome ? '#fff8e6' : t.mark} k={30 * k} />;
         })}
         {/* centre — the goal */}
@@ -430,7 +550,7 @@ export const Board = memo(function Board(p: Props) {
           return (
             <g key={pl.id} onClick={() => tap(pl.id, pl.seat, pl.step)} style={{ cursor: can ? 'pointer' : 'default' }} role="button" aria-label={`${pc.name} token ${pl.step < 0 ? 'in yard' : pl.step === FINISH_STEP ? 'home' : `on square ${pl.step + 1}`}`}>
               <circle cx={pl.x} cy={pl.y} r={34 * tk} fill="transparent" />
-              <Token color={pc.color} style={p.tokenStyle} x={pl.x} y={pl.y} glow={can} selected={p.selected === pl.id} dim={pl.step === FINISH_STEP} scale={tk} />
+              <Token color={pc.color} style={p.tokenStyle} x={pl.x} y={pl.y} glow={can} selected={p.selected === pl.id} dim={pl.step === FINISH_STEP} scale={tk} mark={markOf(pl.seat)} rot={rot} />
             </g>
           );
         })}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { FINISH_STEP, type GameEvent, type Move } from '../engine';
+import { PLAYER_MARKS, finishStep, type GameEvent, type Move } from '../engine';
 import { EMOJIS, QUICK_CHAT, type Stroke } from '../net/protocol';
-import { Board } from './Board';
+import { Board, MarkShape } from './Board';
 import { Dice } from './Dice';
 import { Annotate, annotationBus } from './Annotate';
 import type { GameController } from './controllers';
@@ -182,6 +182,8 @@ export function Game({ controller, mode, onExit, onRematch, onDiscard, onFinishe
   };
   const canThrow = myTurn && state.turn.phase === 'throw';
   const secondsLeft = room?.turnDeadline ? Math.max(0, Math.ceil((room.turnDeadline - now) / 1000)) : null;
+  const FINISH_STEP = finishStep(state.rules.board);
+  const showMarks = state.rules.board === 'hex' || settings.shapeMarks;
   const homeCount = (seat: number) => state.tokens.filter((t) => t.seat === seat && t.step === FINISH_STEP).length;
   const onBoard = (seat: number) => state.tokens.filter((t) => t.seat === seat && t.step >= 0 && t.step < FINISH_STEP).length;
 
@@ -238,7 +240,7 @@ export function Game({ controller, mode, onExit, onRematch, onDiscard, onFinishe
         </div>
       )}
 
-      <div className="players">
+      <div className={`players ${state.players.length > 4 ? 'many' : ''}`}>
         {state.players.map((p) => {
           const su = seatUser(p.seat);
           const speaking = su?.kind === 'human' ? (voice.levels.get(su.userId) ?? 0) > 0.15 : false;
@@ -248,6 +250,7 @@ export function Game({ controller, mode, onExit, onRematch, onDiscard, onFinishe
             <div key={p.seat} className={`pcard ${isTurn ? 'turn' : ''} ${p.finishedRank ? 'done' : ''}`} style={{ ['--pc' as any]: p.color }}>
               <div className={`avatar ${speaking ? 'speaking' : ''}`}>
                 {p.avatar}
+                {showMarks && <svg className="pmark" viewBox="-11 -11 22 22" aria-hidden><MarkShape mark={PLAYER_MARKS[p.side % PLAYER_MARKS.length]} r={8} /></svg>}
                 {isTurn && secondsLeft !== null && <svg className="timer-ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" style={{ strokeDashoffset: 126 - (126 * secondsLeft) / (room!.settings.turnSeconds || 1) }} /></svg>}
               </div>
               <div className="pmeta">
@@ -280,8 +283,9 @@ export function Game({ controller, mode, onExit, onRematch, onDiscard, onFinishe
           events={events}
           rotateSide={rotateSide}
           showRoute={settings.showRoute}
+          shapeMarks={settings.shapeMarks}
         />
-        <Annotate active={pen} color={penColor} rotateSide={rotateSide} seconds={settings.annotateSeconds} onStroke={sendStroke} />
+        <Annotate active={pen} color={penColor} rotateDeg={rotateSide * (state.rules.board === 'hex' ? 60 : 90)} seconds={settings.annotateSeconds} onStroke={sendStroke} />
         {pen && <div className="pen-hint">Draw on the board — it fades in {settings.annotateSeconds}s</div>}
       </div>
 

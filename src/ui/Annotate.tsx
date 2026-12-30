@@ -8,12 +8,10 @@ import type { Stroke } from '../net/protocol';
 
 type Live = Stroke & { born: number; owner: string };
 
-const rotCW = ([x, y]: [number, number]): [number, number] => [1 - y, x];
-const rotCCW = ([x, y]: [number, number]): [number, number] => [y, 1 - x];
-const turn = (p: [number, number], k: number, f: typeof rotCW) => {
-  let q = p;
-  for (let i = 0; i < ((k % 4) + 4) % 4; i++) q = f(q);
-  return q;
+/** Turn a point (0..1 board space) round the board centre by `deg`, clockwise on screen. */
+const turn = ([x, y]: [number, number], deg: number): [number, number] => {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  return [0.5 + (x - 0.5) * c - (y - 0.5) * s, 0.5 + (x - 0.5) * s + (y - 0.5) * c];
 };
 
 export const annotationBus = {
@@ -23,13 +21,13 @@ export const annotationBus = {
   },
 };
 
-export function Annotate({ active, color, rotateSide, seconds, onStroke }: { active: boolean; color: string; rotateSide: number; seconds: number; onStroke: (s: Stroke) => void }) {
+export function Annotate({ active, color, rotateDeg, seconds, onStroke }: { active: boolean; color: string; /** board rotation in degrees (90 per side on the square boards, 60 on the Big table) */ rotateDeg: number; seconds: number; onStroke: (s: Stroke) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const strokes = useRef(new Map<string, Live>());
   const drawing = useRef<Live | null>(null);
   const lastSent = useRef(0);
-  const rot = useRef(rotateSide);
-  rot.current = rotateSide;
+  const rot = useRef(rotateDeg);
+  rot.current = rotateDeg;
 
   useEffect(() => {
     const off = (s: Stroke, from: string) => strokes.current.set(s.id, { ...s, born: performance.now(), owner: from });
@@ -69,12 +67,12 @@ export function Annotate({ active, color, rotateSide, seconds, onStroke }: { act
         ctx.shadowBlur = 4;
         ctx.beginPath();
         s.points.forEach((p, i) => {
-          const [x, y] = turn(p, rot.current, rotCW);
+          const [x, y] = turn(p, rot.current);
           if (i === 0) ctx.moveTo(x * w, y * h);
           else ctx.lineTo(x * w, y * h);
         });
         if (s.points.length === 1) {
-          const [x, y] = turn(s.points[0], rot.current, rotCW);
+          const [x, y] = turn(s.points[0], rot.current);
           ctx.lineTo(x * w + 0.1, y * h);
         }
         ctx.stroke();
@@ -89,7 +87,7 @@ export function Annotate({ active, color, rotateSide, seconds, onStroke }: { act
   const point = (e: React.PointerEvent): [number, number] => {
     const r = canvas.current!.getBoundingClientRect();
     const p: [number, number] = [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
-    return turn(p, rot.current, rotCCW);
+    return turn(p, -rot.current);
   };
 
   const send = (final: boolean) => {

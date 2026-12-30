@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { COLOR_NAMES, DEFAULT_RULES, GEOMETRY, sidesFor, PLAYER_COLORS, RULE_VARIANTS, throwDistribution, type BoardKind, type BotLevel, type RulesConfig } from '../engine';
+import { COLOR_NAMES, DEFAULT_RULES, GEOMETRY, hexPoint, maxPlayersFor, sidesFor, PLAYER_COLORS, RULE_VARIANTS, throwDistribution, type BoardKind, type BotLevel, type RulesConfig } from '../engine';
 import { BOT_AVATARS, BOT_LEVELS, BOT_NAMES } from '../ai/bot';
-import { levelForXp, type PublicUser, type RoomSettings, type RoomView } from '../net/protocol';
+import { levelForXp, type PublicUser, type RoomSettings, type RoomView, type TableSize } from '../net/protocol';
 import { api } from './api';
 import { call, firebaseConfigured, guestSignIn, providerSignIn, signOutUser } from './firebase';
 
@@ -219,23 +219,40 @@ function LocalRow({ g }: { g: ReturnType<typeof localHistory>[number] }) {
 
 // ───────────────────────── rules picker (documented variants only) ─────────────────────────
 
-export function RulesPicker({ rules, onChange, disabled }: { rules: Partial<RulesConfig>; onChange: (r: Partial<RulesConfig>) => void; disabled?: boolean }) {
+/** Seat-count choices: 2–4 on every board, 5–6 on the Big table. */
+export const SEAT_OPTIONS = ([2, 3, 4, 5, 6] as TableSize[]).map((v) => ({ label: String(v), value: v }));
+/** Rules for a table of `n`: five or six players move the game to the Big table board. */
+export function rulesForSeats(rules: Partial<RulesConfig>, n: number): Partial<RulesConfig> {
+  return n > maxPlayersFor(rules.board) ? { ...rules, board: 'hex' } : rules;
+}
+
+export function RulesPicker({ rules, onChange, disabled, players, onPlayers }: { rules: Partial<RulesConfig>; onChange: (r: Partial<RulesConfig>) => void; disabled?: boolean; players?: number; onPlayers?: (n: TableSize) => void }) {
   const [open, setOpen] = useState(false);
   const board = rules.board ?? 'square';
   return (
     <>
     <div className="card">
       <div className="setting board-setting">
-        <div><div><b>Board</b></div><div className="muted tiny">Pick the board you grew up with.</div></div>
+        <div><div><b>Board</b></div><div className="muted tiny">Pick the board you grew up with — or the Big table for 5 or 6 players.</div></div>
       </div>
-      <div className="board-pick" role="radiogroup" aria-label="Board">
-        {([['square', '7×7 square'], ['plus', 'Plus (cross)']] as const).map(([kind, label]) => (
-          <button key={kind} role="radio" aria-checked={board === kind} disabled={disabled} className={board === kind ? 'on' : ''} onClick={() => onChange({ ...rules, board: kind })}>
+      <div className="board-pick three" role="radiogroup" aria-label="Board">
+        {([['square', '7×7 square', '2–4 players'], ['plus', 'Plus (cross)', '2–4 players'], ['hex', 'Big table', '2–6 · our variant']] as const).map(([kind, label, sub]) => (
+          <button key={kind} role="radio" aria-checked={board === kind} disabled={disabled} className={board === kind ? 'on' : ''} onClick={() => {
+            onChange({ ...rules, board: kind });
+            if (players && players > maxPlayersFor(kind)) onPlayers?.(maxPlayersFor(kind) as TableSize);
+          }}>
             <BoardThumb kind={kind} />
             <span>{label}</span>
+            <span className="muted tiny">{sub}</span>
           </button>
         ))}
       </div>
+      {board === 'hex' && (
+        <p className="muted tiny board-note">
+          <b>Not a traditional board.</b> Thaayam boards have four homes, one per side. The Big table is our six-sided version of the 7×7
+          spiral so five or six can play: a home in the middle of every side, the same throws, cuts, safe squares and inner gate — the route is 61 squares instead of 49.
+        </p>
+      )}
     </div>
     <div className="card">
       <button className="list-row plain" onClick={() => setOpen(!open)}><span className="grow"><b>House rules</b> <span className="muted small">{Object.keys(rules).some((k) => (rules as any)[k] !== (DEFAULT_RULES as any)[k]) ? 'custom' : 'traditional defaults'}</span></span><span>{open ? '▴' : '▾'}</span></button>
@@ -256,7 +273,21 @@ export function RulesPicker({ rules, onChange, disabled }: { rules: Partial<Rule
 }
 
 /** Small drawing of each board layout for the picker. */
-function BoardThumb({ kind }: { kind: 'square' | 'plus' }) {
+function BoardThumb({ kind }: { kind: BoardKind }) {
+  if (kind === 'hex') {
+    const g = GEOMETRY.hex;
+    const homes = new Set(g.paths.map((p) => p[0][0] * 32 + p[0][1]));
+    return (
+      <svg viewBox="-30 -30 60 60" width="64" height="64" aria-hidden>
+        {g.cells.map((c) => {
+          const { x, y } = hexPoint(c);
+          const centre = c[0] === g.center[0] && c[1] === g.center[1];
+          const ring = Math.round(Math.hypot(x, y));
+          return <circle key={c.join('-')} cx={x * 3.6} cy={y * 3.6} r={2.9} fill={centre ? '#f6c343' : homes.has(c[0] * 32 + c[1]) ? '#e05a3a' : ring % 2 ? '#e9c88f' : '#d9ad6a'} />;
+        })}
+      </svg>
+    );
+  }
   const n = kind === 'plus' ? 13 : 7;
   const cells: JSX.Element[] = [];
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
@@ -277,25 +308,30 @@ export function Seg<T extends string | number>({ value, options, onChange }: { v
 export function BotSetup({ onBack, onStartLocal, online }: { onBack: () => void; onStartLocal: (bots: BotLevel[], rules: Partial<RulesConfig>) => void; online: boolean }) {
   const s = useSettings();
   const [count, setCount] = useState(3);
-  const [levels, setLevels] = useState<BotLevel[]>([s.botLevel, s.botLevel, s.botLevel]);
+  const [levels, setLevels] = useState<BotLevel[]>(Array.from({ length: 5 }, () => s.botLevel));
   const [rules, setRules] = useState<Partial<RulesConfig>>({});
   const [rated, setRated] = useState(online);
+  const pickCount = (n: number) => {
+    setCount(n);
+    setRules((r) => rulesForSeats(r, n + 1));
+  };
   const start = () => {
     const bots = levels.slice(0, count);
+    const r = rulesForSeats(rules, count + 1);
     updateSettings({ botLevel: bots[0] });
     if (rated && online) {
-      net.send({ t: 'room.create', mode: 'bots', settings: { maxPlayers: (count + 1) as 2 | 3 | 4, turnSeconds: 0, rules }, bots: bots.map((level, i) => ({ seat: i + 1, level })), autoStart: true });
-    } else onStartLocal(bots, rules);
+      net.send({ t: 'room.create', mode: 'bots', settings: { maxPlayers: (count + 1) as TableSize, turnSeconds: 0, rules: r }, bots: bots.map((level, i) => ({ seat: i + 1, level })), autoStart: true });
+    } else onStartLocal(bots, r);
   };
   return (
     <div className="screen">
       <AppBar title="Play with Bots" onBack={onBack} />
       <div className="scroll">
         <div className="card">
-          <div className="setting"><span>Opponents</span><Seg value={count} onChange={setCount} options={[{ label: '1', value: 1 }, { label: '2', value: 2 }, { label: '3', value: 3 }]} /></div>
+          <div className="setting"><span>Opponents<span className="muted tiny block">4 or 5 use the Big table</span></span><Seg value={count} onChange={pickCount} options={[1, 2, 3, 4, 5].map((v) => ({ label: String(v), value: v }))} /></div>
           {Array.from({ length: count }, (_, i) => (
             <div key={i} className="bot-row">
-              <span className="avatar sm">{BOT_AVATARS[i]}</span>
+              <span className="avatar sm">{BOT_AVATARS[i % BOT_AVATARS.length]}</span>
               <span className="grow"><b>{BOT_NAMES[i]}</b><span className="muted tiny block">{BOT_LEVELS.find((b) => b.level === levels[i])?.blurb}</span></span>
               <select value={levels[i]} onChange={(e) => setLevels(levels.map((l, j) => (j === i ? (e.target.value as BotLevel) : l)))} aria-label={`Difficulty for ${BOT_NAMES[i]}`}>
                 {BOT_LEVELS.map((b) => <option key={b.level} value={b.level}>{b.label}</option>)}
@@ -303,7 +339,7 @@ export function BotSetup({ onBack, onStartLocal, online }: { onBack: () => void;
             </div>
           ))}
         </div>
-        <RulesPicker rules={rules} onChange={setRules} />
+        <RulesPicker rules={rules} onChange={setRules} players={count + 1} onPlayers={(n) => setCount(n - 1)} />
         {online && (
           <label className="card setting toggle">
             <span><b>Rated</b><span className="muted tiny block">Played on the server, counts toward your bot rating and achievements</span></span>
@@ -320,16 +356,20 @@ export function BotSetup({ onBack, onStartLocal, online }: { onBack: () => void;
 
 export function LocalSetup({ onBack, onStart }: { onBack: () => void; onStart: (players: { name: string; color: string; avatar: string; bot: BotLevel | null }[], rules: Partial<RulesConfig>) => void }) {
   const s = useSettings();
-  const [count, setCount] = useState<2 | 3 | 4>(s.playerCount);
-  const [names, setNames] = useState(s.localNames);
-  const [colors, setColors] = useState([0, 1, 2, 3]);
-  const [bots, setBots] = useState<(BotLevel | null)[]>([null, null, null, null]);
-  const [rules, setRules] = useState<Partial<RulesConfig>>({});
+  const [count, setCount] = useState<TableSize>(s.playerCount);
+  const [names, setNames] = useState(() => Array.from({ length: 6 }, (_, i) => s.localNames[i] ?? `Player ${i + 1}`));
+  const [colors, setColors] = useState([0, 1, 2, 3, 4, 5]);
+  const [bots, setBots] = useState<(BotLevel | null)[]>([null, null, null, null, null, null]);
+  const [rules, setRules] = useState<Partial<RulesConfig>>(() => rulesForSeats({}, s.playerCount));
   const [pass, setPass] = useState(s.passDevice);
+  const pickCount = (n: TableSize) => {
+    setCount(n);
+    setRules((r) => rulesForSeats(r, n));
+  };
   const cycleColor = (i: number) => {
     const used = new Set(colors.slice(0, count).filter((_, j) => j !== i));
     let c = colors[i];
-    do c = (c + 1) % 4; while (used.has(c));
+    do c = (c + 1) % PLAYER_COLORS.length; while (used.has(c));
     setColors(colors.map((x, j) => (j === i ? c : x)));
   };
   return (
@@ -337,7 +377,7 @@ export function LocalSetup({ onBack, onStart }: { onBack: () => void; onStart: (
       <AppBar title="Local Multiplayer" onBack={onBack} />
       <div className="scroll">
         <div className="card">
-          <div className="setting"><span>Players</span><Seg value={count} onChange={(v) => setCount(v)} options={[{ label: '2', value: 2 }, { label: '3', value: 3 }, { label: '4', value: 4 }]} /></div>
+          <div className="setting"><span>Players<span className="muted tiny block">5 or 6 use the Big table</span></span><Seg value={count} onChange={pickCount} options={SEAT_OPTIONS} /></div>
           {Array.from({ length: count }, (_, i) => (
             <div key={i} className="bot-row">
               <button className="swatch" style={{ background: PLAYER_COLORS[colors[i]] }} aria-label={`Colour: ${COLOR_NAMES[colors[i]]}. Tap to change`} onClick={() => cycleColor(i)} />
@@ -353,10 +393,10 @@ export function LocalSetup({ onBack, onStart }: { onBack: () => void; onStart: (
           <span><b>Pass-the-device screen</b><span className="muted tiny block">Shows whose turn it is before each player throws</span></span>
           <input type="checkbox" checked={pass} onChange={(e) => setPass(e.target.checked)} />
         </label>
-        <RulesPicker rules={rules} onChange={setRules} />
+        <RulesPicker rules={rules} onChange={setRules} players={count} onPlayers={setCount} />
         <button className="btn primary block big" onClick={() => {
           updateSettings({ playerCount: count, localNames: names, passDevice: pass });
-          onStart(Array.from({ length: count }, (_, i) => ({ name: bots[i] ? BOT_NAMES[i + 4] : names[i] || `Player ${i + 1}`, color: PLAYER_COLORS[colors[i]], avatar: bots[i] ? BOT_AVATARS[i + 3] : AVATARS[i + 2], bot: bots[i] })), rules);
+          onStart(Array.from({ length: count }, (_, i) => ({ name: bots[i] ? BOT_NAMES[i + 4] : names[i] || `Player ${i + 1}`, color: PLAYER_COLORS[colors[i]], avatar: bots[i] ? BOT_AVATARS[(i + 3) % BOT_AVATARS.length] : AVATARS[i + 2], bot: bots[i] })), rulesForSeats(rules, count));
         }} disabled={bots.slice(0, count).every((b) => b)}>Start game</button>
       </div>
     </div>
@@ -369,19 +409,24 @@ export function FriendsRoom({ onBack, initialCode }: { onBack: () => void; initi
   const s = useSettings();
   const [tab, setTab] = useState<'create' | 'join'>(initialCode ? 'join' : 'create');
   const [code, setCode] = useState(initialCode ?? '');
-  const [max, setMax] = useState<2 | 3 | 4>(s.playerCount);
+  const [max, setMax] = useState<TableSize>(s.playerCount);
   const [humans, setHumans] = useState(2);
   const [botLevel, setBotLevel] = useState<BotLevel>(s.botLevel);
   const [privacy, setPrivacy] = useState(s.privacy);
   const [timer, setTimer] = useState(s.turnSeconds);
-  const [rules, setRules] = useState<Partial<RulesConfig>>({});
+  const [rules, setRules] = useState<Partial<RulesConfig>>(() => rulesForSeats({}, s.playerCount));
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => net.on((m) => m.t === 'error' && setErr(m.message)), []);
+  const pickMax = (v: TableSize) => {
+    setMax(v);
+    setHumans(Math.min(humans, v));
+    setRules((r) => rulesForSeats(r, v));
+  };
   const create = () => {
     updateSettings({ playerCount: max, privacy, turnSeconds: timer, botLevel });
     const h = Math.min(humans, max);
     const bots = Array.from({ length: max - h }, (_, i) => ({ seat: h + i, level: botLevel }));
-    net.send({ t: 'room.create', settings: { maxPlayers: max, privacy, turnSeconds: timer, rules }, bots });
+    net.send({ t: 'room.create', settings: { maxPlayers: max, privacy, turnSeconds: timer, rules: rulesForSeats(rules, max) }, bots });
   };
   return (
     <div className="screen">
@@ -391,7 +436,7 @@ export function FriendsRoom({ onBack, initialCode }: { onBack: () => void; initi
         {tab === 'create' ? (
           <>
             <div className="card">
-              <div className="setting"><span>Seats</span><Seg value={max} onChange={(v) => { setMax(v); setHumans(Math.min(humans, v)); }} options={[{ label: '2', value: 2 }, { label: '3', value: 3 }, { label: '4', value: 4 }]} /></div>
+              <div className="setting"><span>Seats<span className="muted tiny block">5 or 6 use the Big table</span></span><Seg value={max} onChange={pickMax} options={SEAT_OPTIONS} /></div>
               <div className="setting"><span>People</span><Seg value={Math.min(humans, max)} onChange={setHumans} options={Array.from({ length: max - 1 }, (_, i) => ({ label: String(i + 2), value: i + 2 }))} /></div>
               {humans < max && (
                 <div className="setting"><span>Fill other seats with</span>
@@ -401,7 +446,7 @@ export function FriendsRoom({ onBack, initialCode }: { onBack: () => void; initi
               <div className="setting"><span>Privacy</span><Seg value={privacy} onChange={setPrivacy} options={[{ label: '🔒 Private', value: 'private' }, { label: '🌐 Public', value: 'public' }]} /></div>
               <div className="setting"><span>Turn timer</span><Seg value={timer} onChange={setTimer} options={[{ label: 'Off', value: 0 }, { label: '20s', value: 20 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }]} /></div>
             </div>
-            <RulesPicker rules={rules} onChange={setRules} />
+            <RulesPicker rules={rules} onChange={setRules} players={max} onPlayers={(n) => { setMax(n); setHumans(Math.min(humans, n)); }} />
             <button className="btn primary block big" onClick={create}>Create room</button>
           </>
         ) : (
@@ -463,7 +508,7 @@ export function Lobby({ room, me }: { room: RoomView; me: PublicUser }) {
         </div>
         <div className="seats">
           {room.seats.map((s, i) => (
-            <div key={i} className={`seat ${s.kind}`} style={{ ['--pc' as any]: PLAYER_COLORS[sidesFor(room.settings.maxPlayers)[i]] }}>
+            <div key={i} className={`seat ${s.kind}`} style={{ ['--pc' as any]: PLAYER_COLORS[sidesFor(room.settings.maxPlayers, room.settings.rules.board)[i]] }}>
               {s.kind === 'empty' ? (
                 <>
                   <span className="avatar sm empty">+</span>
@@ -490,12 +535,12 @@ export function Lobby({ room, me }: { room: RoomView; me: PublicUser }) {
         </div>
         {isHost && (
           <div className="card">
-            <div className="setting"><span>Seats</span><Seg value={room.settings.maxPlayers} onChange={(v) => net.send({ t: 'room.settings', settings: { maxPlayers: v } })} options={[{ label: '2', value: 2 as 2 }, { label: '3', value: 3 as 3 }, { label: '4', value: 4 as 4 }]} /></div>
+            <div className="setting"><span>Seats<span className="muted tiny block">5 or 6 use the Big table</span></span><Seg value={room.settings.maxPlayers} onChange={(v) => net.send({ t: 'room.settings', settings: { maxPlayers: v } })} options={SEAT_OPTIONS} /></div>
             <div className="setting"><span>Privacy</span><Seg value={room.settings.privacy} onChange={(v) => net.send({ t: 'room.settings', settings: { privacy: v } })} options={[{ label: 'Private', value: 'private' as const }, { label: 'Public', value: 'public' as const }]} /></div>
             <div className="setting"><span>Turn timer</span><Seg value={room.settings.turnSeconds} onChange={(v) => net.send({ t: 'room.settings', settings: { turnSeconds: v } as Partial<RoomSettings> })} options={[{ label: 'Off', value: 0 }, { label: '20s', value: 20 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }]} /></div>
           </div>
         )}
-        <RulesPicker rules={room.settings.rules} disabled={!isHost} onChange={(r) => net.send({ t: 'room.settings', settings: { rules: r } })} />
+        <RulesPicker rules={room.settings.rules} disabled={!isHost} onChange={(r) => net.send({ t: 'room.settings', settings: room.settings.maxPlayers > maxPlayersFor(r.board) ? { rules: r, maxPlayers: 4 } : { rules: r } })} />
         {err && <p className="error">{err}</p>}
         {isHost ? (
           <button className="btn primary block big" disabled={occupied < 2 || !allReady} onClick={() => { setErr(null); net.send({ t: 'room.start' }); }}>
@@ -528,7 +573,7 @@ export function Lobby({ room, me }: { room: RoomView; me: PublicUser }) {
 
 export function QuickMatch({ onBack }: { onBack: () => void }) {
   const s = useSettings();
-  const [players, setPlayers] = useState<2 | 3 | 4>(s.playerCount);
+  const [players, setPlayers] = useState<TableSize>(s.playerCount);
   const [botFill, setBotFill] = useState<BotLevel | null>(s.botLevel);
   const [state, setState] = useState<'idle' | 'waiting'>('idle');
   const [waiting, setWaiting] = useState(0);
@@ -553,7 +598,7 @@ export function QuickMatch({ onBack }: { onBack: () => void }) {
         {state === 'idle' ? (
           <>
             <div className="card">
-              <div className="setting"><span>Players</span><Seg value={players} onChange={setPlayers} options={[{ label: '2', value: 2 as 2 }, { label: '3', value: 3 as 3 }, { label: '4', value: 4 as 4 }]} /></div>
+              <div className="setting"><span>Players<span className="muted tiny block">5 or 6 play on the Big table</span></span><Seg value={players} onChange={setPlayers} options={SEAT_OPTIONS} /></div>
               <div className="setting"><span>If nobody's around after 20s</span>
                 <select value={botFill ?? 'wait'} onChange={(e) => setBotFill(e.target.value === 'wait' ? null : (e.target.value as BotLevel))}>
                   <option value="wait">Keep waiting</option>
@@ -810,7 +855,7 @@ export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: 
   const s = useSettings();
   const prog = useProgress();
   const level = Math.max(me?.level ?? levelForXp(0), localLevel());
-  const tog = (k: 'sound' | 'music' | 'haptics' | 'reducedMotion' | 'showRoute' | 'passDevice', label: string, help?: string) => (
+  const tog = (k: 'sound' | 'music' | 'haptics' | 'reducedMotion' | 'showRoute' | 'passDevice' | 'shapeMarks', label: string, help?: string) => (
     <label className="setting toggle">
       <span>{label}{help && <span className="muted tiny block">{help}</span>}</span>
       <input type="checkbox" checked={s[k]} onChange={(e) => updateSettings({ [k]: e.target.checked })} />
@@ -828,6 +873,7 @@ export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: 
         <div className="card">
           <div className="setting"><span>Animation speed</span><Seg value={s.animSpeed} onChange={(v) => updateSettings({ animSpeed: v })} options={[{ label: 'Slow', value: 0.5 }, { label: 'Normal', value: 1 }, { label: 'Fast', value: 2 }]} /></div>
           {tog('reducedMotion', 'Reduce motion', 'Tokens jump instead of hopping')}
+          {tog('shapeMarks', 'Shapes on tokens', 'Colour-blind help: each player also gets a shape (● ▲ ■ ◆ ✚ ★). Always on for the Big table')}
           {tog('showRoute', 'Show route preview')}
           <div className="setting"><span>Drawings fade after</span><Seg value={s.annotateSeconds} onChange={(v) => updateSettings({ annotateSeconds: v })} options={[{ label: '3s', value: 3 }, { label: '4s', value: 4 }, { label: '6s', value: 6 }]} /></div>
         </div>
@@ -859,13 +905,41 @@ export function SettingsScreen({ me, onBack }: { me: PublicUser | null; onBack: 
           </div>
           <div className="setting"><span>Default turn timer</span><Seg value={s.turnSeconds} onChange={(v) => updateSettings({ turnSeconds: v })} options={[{ label: 'Off', value: 0 }, { label: '20s', value: 20 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }]} /></div>
           <div className="setting"><span>Default room privacy</span><Seg value={s.privacy} onChange={(v) => updateSettings({ privacy: v })} options={[{ label: 'Private', value: 'private' as const }, { label: 'Public', value: 'public' as const }]} /></div>
-          <div className="setting"><span>Default player count</span><Seg value={s.playerCount} onChange={(v) => updateSettings({ playerCount: v })} options={[{ label: '2', value: 2 as 2 }, { label: '3', value: 3 as 3 }, { label: '4', value: 4 as 4 }]} /></div>
+          <div className="setting"><span>Default player count</span><Seg value={s.playerCount} onChange={(v) => updateSettings({ playerCount: v })} options={SEAT_OPTIONS} /></div>
           {tog('passDevice', 'Pass-the-device screen', 'Local multiplayer')}
         </div>
         <p className="muted tiny center">Level {level} · board themes and tokens unlock with XP from games and daily goals. Pongal and Deepavali boards are free during their festivals.</p>
         <p className="muted tiny center">Dhayam v1.1 · rules engine shared by app and server</p>
       </div>
     </div>
+  );
+}
+
+/** Numbered route of the bottom home on the Big table, drawn as hexagons. */
+function HexRouteMini() {
+  const g = GEOMETRY.hex;
+  const path = g.paths[0];
+  const stepAt = new Map(path.map((c, i) => [c[0] * 32 + c[1], i]));
+  const U = 15;
+  return (
+    <svg className="route-hex" viewBox="-130 -118 260 236" role="img" aria-label="Big table route from the bottom home, numbered 1 to 61">
+      {g.cells.map((c) => {
+        const { x, y } = hexPoint(c);
+        const st = stepAt.get(c[0] * 32 + c[1])!;
+        const safe = g.safe.some(([a, b]) => a === c[0] && b === c[1]);
+        const pts = Array.from({ length: 6 }, (_, i) => {
+          const a = (Math.PI / 3) * i + Math.PI / 6;
+          return `${(x * U + (U - 1) * Math.cos(a)).toFixed(1)},${(y * U + (U - 1) * Math.sin(a)).toFixed(1)}`;
+        }).join(' ');
+        const cls = st === g.finish ? 'goal' : st === 0 ? 'home' : safe ? 'safe' : st >= g.outerLen ? 'inner' : '';
+        return (
+          <g key={c.join('-')} className={cls}>
+            <polygon points={pts} />
+            <text x={x * U} y={y * U + 3.5} textAnchor="middle">{st + 1}</text>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 
@@ -883,12 +957,13 @@ export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutori
       <div className="scroll prose">
         <button className="tut-cta" onClick={onTutorial}><span>🎓</span><span className="grow"><b>Step-by-step tutorial</b><span className="muted tiny block">8 short steps with pictures of the board</span></span><span className="chip primary">Start</span></button>
         <p><b>Dhayam (தாயம்)</b> is a race game. Each player brings four tokens from their yard onto their home square and walks them round the board to the centre. First to bring every token to the centre wins.</p>
-        <h3>Two boards</h3>
+        <h3>Three boards</h3>
         <ul>
           <li><b>7×7 square</b> — the classic grid. Your home is the middle square of your side, and the route spirals inwards ring by ring.</li>
           <li><b>Plus (cross)</b> — four arms around a centre. Your home is the tip of your arm; you go round the outside of the cross, then up your own coloured lane.</li>
+          <li><b>Big table (2–6 players)</b> — <i>our own extension, not a traditional board.</i> Real Thaayam boards have four homes, so they seat four. For five or six players we turned the 7×7 spiral into a hexagon of 61 hexagonal squares: a home in the middle of each of the six sides, safe squares on the six homes and the six corners of the second ring, and the same spiral route — 61 steps instead of 49.</li>
         </ul>
-        <p>Both routes are 49 steps long and every other rule is the same. Pick the board when you set up a game.</p>
+        <p>The square and plus routes are 49 steps long; every other rule is the same on all three boards. Pick the board when you set up a game — choosing 5 or 6 players picks the Big table for you. On the Big table every player also has a shape (● ▲ ■ ◆ ✚ ★) on their tokens and home, so you never need to tell colours apart.</p>
         <h3>The dayakattai</h3>
         <p>You throw two four-sided brass sticks. Each shows 0, 1, 2 or 3 marks; add them up. Two blanks count as <b>12</b>.</p>
         <div className="dist">{dist.map((d) => <div key={d.value}><i style={{ height: `${d.p * 300}px` }} /><b>{d.value}</b><small>{Math.round(d.p * 100)}%</small></div>)}</div>
@@ -899,14 +974,16 @@ export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutori
         </ul>
         <h3>The route</h3>
         <div className="seg route-switch" role="radiogroup" aria-label="Board">
-          {([['square', '7×7 square'], ['plus', 'Plus (cross)']] as const).map(([k, label]) => (
+          {([['square', '7×7 square'], ['plus', 'Plus (cross)'], ['hex', 'Big table']] as const).map(([k, label]) => (
             <button key={k} role="radio" aria-checked={board === k} className={board === k ? 'on' : ''} onClick={() => { sfx.click(); setBoard(k); }}>{label}</button>
           ))}
         </div>
-        <p>{plus
+        <p>{board === 'hex'
+          ? 'Go anticlockwise round the outer ring (24 squares, as on the 7×7). Just before your home, turn inside: clockwise round the second ring, anticlockwise round the third, clockwise round the fourth, then into the centre. Numbers show the route from the bottom home:'
+          : plus
           ? 'Go anticlockwise round the outside of the whole cross. When you are back beside your home, turn up the middle lane of your own arm and into the centre. Numbers show the route from the bottom home:'
           : 'Go anticlockwise round the outer ring, then clockwise round the second ring, then anticlockwise round the third, and finally into the centre. Numbers show the route from the bottom home:'}</p>
-        <div className={`route-mini ${plus ? 'plus' : ''}`}>
+        {board === 'hex' ? <HexRouteMini /> : <div className={`route-mini ${plus ? 'plus' : ''}`}>
           {Array.from({ length: g.size * g.size }, (_, i) => {
             const r = Math.floor(i / g.size), c = i % g.size;
             if (centre(r, c)) return r === 6 && c === 6 ? <span key={i} className="goal">49</span> : <span key={i} className="goal" />;
@@ -917,11 +994,11 @@ export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutori
             const safe = g.safe.some(([a, b]) => a === r && b === c);
             return <span key={i} className={`${safe ? 'safe' : ''} ${st === 0 ? 'home' : ''} ${st >= g.outerLen ? 'inner' : ''}`}>{st + 1}</span>;
           })}
-        </div>
+        </div>}
         <h3>Cutting and safe squares</h3>
         <ul>
           <li>Land exactly on an opponent to <b>cut</b> it — it goes back to their yard.</li>
-          <li>Squares marked ✕ are <b>safe</b>: nobody can be cut there, and tokens may share them. On the 7×7 board they are the four homes and the four corners of the second ring; on the plus board, the four homes and the square eight steps along from each home.</li>
+          <li>Squares marked ✕ are <b>safe</b>: nobody can be cut there, and tokens may share them. On the 7×7 board they are the four homes and the four corners of the second ring; on the plus board, the four homes and the square eight steps along from each home; on the Big table, the six homes and the six corners of the second ring.</li>
           <li>Outside safe squares, two of your own tokens can't share a square.</li>
           <li><b>You must cut at least once before any token may go inside.</b> Until then your tokens keep circling the outer track (🔒 on your card turns into ⚔️ after your first cut).</li>
           <li>You need the exact number to reach the centre.</li>

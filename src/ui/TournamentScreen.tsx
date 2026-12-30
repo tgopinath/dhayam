@@ -59,7 +59,7 @@ export function TournamentScreen({ me, onBack, onPlay }: { me: PublicUser | null
           <div className="champ-card">
             <div className="result-emblem win">🏆</div>
             <h2>{t.champion === 0 ? 'You are the champion!' : `${champ.name} is the champion`}</h2>
-            <p className="muted small">{champ.avatar} {t.size}-player knockout · {t.rules.board === 'plus' ? 'plus board' : '7×7 board'}</p>
+            <p className="muted small">{champ.avatar} {t.size}-player knockout · {t.rules.board === 'plus' ? 'plus board' : t.rules.board === 'hex' ? 'Big table' : '7×7 board'}</p>
             <button className="btn primary block" onClick={() => update(null)}>New tournament</button>
           </div>
         ) : next && (

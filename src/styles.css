@@ -562,3 +562,29 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .pp-start { display: flex; justify-content: center; gap: 8px; min-height: 18px; }
 .pp-wait { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.4); }
 .prose ul.small { margin: 0; padding-left: 18px; }
+
+/* ── Big table (5–6 players) ── */
+.pmark { position: absolute; right: -5px; bottom: -5px; width: 17px; height: 17px; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5)); pointer-events: none; }
+.players.many { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 2px 8px; }
+.players.many .pcard { padding: 4px 6px; gap: 6px; border-radius: 12px; }
+.players.many .pcard .avatar { width: 30px; height: 30px; font-size: 17px; box-shadow: 0 0 0 2.5px var(--pc); }
+.players.many .pname { font-size: 12px; }
+.players.many .pstats { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.players.many .pstats .tag { display: none; }
+.players.many .timer-ring { inset: -4px; width: 38px; height: 38px; }
+.players.many .secs { display: none; }
+.board-pick.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.board-pick.three button { padding: 10px 4px; font-size: 13px; text-align: center; }
+.board-pick .muted.tiny { font-weight: 500; }
+.board-note { padding: 0 14px 12px; margin: 0; line-height: 1.4; }
+.route-hex { display: block; width: 100%; max-width: 380px; margin: 0 auto; background: #4a1f14; border-radius: 14px; }
+.route-hex polygon { fill: var(--cream); }
+.route-hex .inner polygon { fill: #ead0a0; }
+.route-hex .safe polygon { stroke: var(--maroon-2); stroke-width: 2; }
+.route-hex .home polygon { fill: var(--danger); }
+.route-hex .home text { fill: #fff; }
+.route-hex .goal polygon { fill: #f6c343; }
+.route-hex text { font-size: 9px; font-weight: 800; fill: var(--wood); pointer-events: none; }
+@media (min-width: 980px) {
+  .players.many { grid-template-columns: 1fr 1fr; }
+}
