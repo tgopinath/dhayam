@@ -10,7 +10,7 @@
  *             races when ahead / blocks when behind
  */
 import {
-  FINISH_STEP, applyAction, cellOf, geometry, isSafe, key, legalMoves, targetStep, throwDistribution,
+  applyAction, cellOf, finishStep, geometry, isSafe, key, legalMoves, targetStep, throwDistribution,
   type BotLevel, type GameState, type Move, type TokenState,
 } from '../engine/index.js';
 
@@ -50,6 +50,7 @@ const W: Record<Exclude<BotLevel, 'beginner'>, Weights> = {
 
 function tokenValue(state: GameState, t: TokenState, w: Weights): number {
   if (t.step < 0) return 0;
+  const FINISH_STEP = finishStep(state.rules.board);
   if (t.step === FINISH_STEP) return w.finish + FINISH_STEP * w.progress + w.enter;
   return w.enter + t.step * w.progress + (t.step >= geometry(state.rules.board).outerLen ? w.inner : 0);
 }
@@ -71,6 +72,7 @@ function reachProbabilities(state: GameState, chains: boolean): Map<number, numb
 function hitChance(state: GameState, victim: TokenState, reach: Map<number, number>): number {
   const victimCell = key(cellOf(state.players[victim.seat].side, victim.step, state.rules.board));
   let survive = 1;
+  const FINISH_STEP = finishStep(state.rules.board);
   for (const att of state.tokens) {
     if (att.seat === victim.seat || att.step < 0 || att.step === FINISH_STEP) continue;
     let p = 0;
@@ -85,6 +87,7 @@ function hitChance(state: GameState, victim: TokenState, reach: Map<number, numb
 
 export function evaluate(state: GameState, seat: number, w: Weights): number {
   const reach = w.danger > 0 ? reachProbabilities(state, w.chains) : null;
+  const FINISH_STEP = finishStep(state.rules.board);
   const perSeat = state.players.map((p) => {
     let v = 0;
     for (const t of state.tokens) {

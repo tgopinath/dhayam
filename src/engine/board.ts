@@ -59,7 +59,7 @@ export const PATHS: Cell[][] = [0, 1, 2, 3].map((side) => BASE_PATH.map((cell) =
  * Same 49-step length as the 7×7 board, so finishing and scoring work the same way.
  */
 
-export type BoardKind = 'square' | 'plus';
+export type BoardKind = 'square' | 'plus' | 'hex';
 
 const PL = 5; // arm length
 const PG = 2 * PL + 3; // 13
@@ -95,8 +95,87 @@ function rotateIn(size: number, [r, c]: Cell, times: number): Cell {
 const PLUS_BASE = plusBasePath();
 const PLUS_PATHS: Cell[][] = [0, 1, 2, 3].map((side) => PLUS_BASE.map((cell) => rotateIn(PG, cell, side)));
 
+/* ---------------- Big table: six-home hexagon (our extension, not a traditional board) ----------------
+ *
+ * Traditional Thaayam boards are square (5×5, 7×7, 9×9) or the four-armed cross, with one home per
+ * side, so they seat four. For 5–6 players we keep the 7×7 board's idea — a home at the middle of
+ * every side and a spiral route that turns inward ring by ring with alternating direction — and draw
+ * it on a hexagon of hexagonal cells, radius 4 (61 cells, 9 across). Six sides → six homes.
+ *
+ * Cells are stored as [r + 4, q + 4] in axial hex coordinates (pointy-top cells, flat top/bottom edge).
+ * Side 0's home is the middle of the bottom edge; sides 1–5 follow anticlockwise on screen.
+ *   steps 0–23  outer ring (24 cells — the same as the 7×7 outer ring), anticlockwise, home first,
+ *               ending one behind home
+ *   steps 24–41 second ring (18), clockwise
+ *   steps 42–53 third ring (12), anticlockwise
+ *   steps 54–59 fourth ring (6), clockwise
+ *   step 60     centre — the goal
+ * Every route visits all 61 cells once; each side's route is the same route turned 60°, so all seats
+ * are equal. Safe squares: the six homes and the six corners of the second ring (as on the 7×7, where
+ * they are the four homes and the second ring's four corners).
+ */
+
+export const HEX_R = 4;
+const AX_DIRS: [number, number][] = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]; // axial (q, r)
+const hexCell = (q: number, r: number): Cell => [r + HEX_R, q + HEX_R];
+const axialOf = ([row, col]: Cell): [number, number] => [col - HEX_R, row - HEX_R];
+export const hexDistance = (a: Cell, b: Cell) => {
+  const [q1, r1] = axialOf(a), [q2, r2] = axialOf(b);
+  const dq = q1 - q2, dr = r1 - r2;
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+};
+/** Centre of a hex cell in units of the cell's circumradius, origin at the board centre, y down. */
+export function hexPoint(cell: Cell): { x: number; y: number } {
+  const [q, r] = axialOf(cell);
+  return { x: Math.sqrt(3) * (q + r / 2), y: 1.5 * r };
+}
+const HEX_CENTER: Cell = hexCell(0, 0);
+const hexRingOf = (cell: Cell) => hexDistance(cell, HEX_CENTER);
+/** Cells of ring k in anticlockwise screen order, starting from the bottom. */
+function hexRing(k: number): Cell[] {
+  const out: Cell[] = [];
+  for (let q = -k; q <= k; q++) for (let r = -k; r <= k; r++) if (hexRingOf(hexCell(q, r)) === k) out.push(hexCell(q, r));
+  const ang = (c: Cell) => {
+    const { x, y } = hexPoint(c);
+    return ((Math.atan2(-y, x) * 180) / Math.PI + 90 + 720) % 360;
+  };
+  return out.sort((a, b) => ang(a) - ang(b));
+}
+/** Turn a cell 60° anticlockwise on screen, `times` times. */
+export function rotateHex(cell: Cell, times: number): Cell {
+  let [q, r] = axialOf(cell);
+  for (let t = 0; t < ((times % 6) + 6) % 6; t++) [q, r] = [q + r, -q];
+  return hexCell(q, r);
+}
+const hexAdjacent = (a: Cell, b: Cell) => hexDistance(a, b) === 1;
+
+function hexBasePath(): Cell[] {
+  const path: Cell[] = [];
+  let dir: 'ccw' | 'cw' = 'ccw';
+  for (let k = HEX_R; k >= 1; k--) {
+    const ring = hexRing(k); // anticlockwise from the bottom
+    const ordered = dir === 'ccw' ? ring : [ring[0], ...ring.slice(1).reverse()];
+    let start = 0;
+    if (path.length) {
+      const last = path[path.length - 1];
+      start = ordered.findIndex((c) => hexAdjacent(c, last));
+    }
+    path.push(...ordered.slice(start), ...ordered.slice(0, start));
+    dir = dir === 'ccw' ? 'cw' : 'ccw';
+  }
+  path.push(HEX_CENTER);
+  return path;
+}
+
+const HEX_BASE = hexBasePath();
+const HEX_PATHS: Cell[][] = [0, 1, 2, 3, 4, 5].map((side) => HEX_BASE.map((cell) => rotateHex(cell, side)));
+
 export interface Geometry {
   kind: BoardKind;
+  /** number of homes (sides) on this board */
+  sides: number;
+  /** step index of the centre (the goal): 48 on the square and plus boards, 60 on the hexagon */
+  finish: number;
   /** grid size (cells per side) */
   size: number;
   center: Cell;
@@ -113,17 +192,33 @@ const inPlus = ([r, c]: Cell) => (r >= PL && r <= PL + 2) || (c >= PL && c <= PL
 
 export const GEOMETRY: Record<BoardKind, Geometry> = {
   square: {
-    kind: 'square', size: N, center: CENTER, outerLen: OUTER_LEN, paths: PATHS,
+    kind: 'square', sides: 4, finish: FINISH_STEP, size: N, center: CENTER, outerLen: OUTER_LEN, paths: PATHS,
     cells: Array.from({ length: N * N }, (_, i) => [Math.floor(i / N), i % N] as Cell),
     safe: [[6, 3], [3, 6], [0, 3], [3, 0], [1, 1], [1, 5], [5, 1], [5, 5]],
   },
   plus: {
-    kind: 'plus', size: PG, center: PLUS_CENTER, outerLen: 8 * PL + 4, paths: PLUS_PATHS,
+    kind: 'plus', sides: 4, finish: FINISH_STEP, size: PG, center: PLUS_CENTER, outerLen: 8 * PL + 4, paths: PLUS_PATHS,
     cells: Array.from({ length: PG * PG }, (_, i) => [Math.floor(i / PG), i % PG] as Cell).filter(inPlus),
     // the four homes, plus the square eight steps along from each home
     safe: [0, 1, 2, 3].flatMap((s) => [PLUS_PATHS[s][0], PLUS_PATHS[s][8]]),
   },
+  hex: {
+    kind: 'hex', sides: 6, finish: HEX_BASE.length - 1, size: 2 * HEX_R + 1, center: HEX_CENTER, outerLen: 6 * HEX_R, paths: HEX_PATHS,
+    cells: [HEX_CENTER, ...[1, 2, 3, 4].flatMap((k) => hexRing(k))],
+    // the six homes, then the six corners of the second ring
+    safe: [...HEX_PATHS.map((p) => p[0]), ...AX_DIRS.map(([q, r]) => hexCell(q * (HEX_R - 1), r * (HEX_R - 1)))],
+  },
 };
+
+/** Step index of the goal for a board. */
+export function finishStep(kind?: BoardKind): number {
+  return geometry(kind).finish;
+}
+
+/** Largest table a board seats. */
+export function maxPlayersFor(kind?: BoardKind): number {
+  return geometry(kind).sides;
+}
 
 export function geometry(kind?: BoardKind): Geometry {
   return GEOMETRY[kind ?? 'square'] ?? GEOMETRY.square;
@@ -131,7 +226,7 @@ export function geometry(kind?: BoardKind): Geometry {
 
 export function cellOf(side: number, step: number, kind?: BoardKind): Cell {
   const g = geometry(kind);
-  return step === FINISH_STEP ? g.center : g.paths[side][step];
+  return step >= g.finish ? g.center : g.paths[side][step];
 }
 
 export function homeCell(side: number, kind?: BoardKind): Cell {
@@ -141,13 +236,21 @@ export function homeCell(side: number, kind?: BoardKind): Cell {
 export const key = ([r, c]: Cell) => r * 32 + c;
 export const sameCell = (a: Cell, b: Cell) => a[0] === b[0] && a[1] === b[1];
 
-/** Which ring a cell is on (0 outer, 1, 2, 3 = centre). */
-export function ringOf([r, c]: Cell): number {
+/** Which ring a cell is on (0 outer … centre). On the hexagon, 0 = outer ring, 4 = centre. */
+export function ringOf([r, c]: Cell, kind?: BoardKind): number {
+  if (kind === 'hex') return HEX_R - hexRingOf([r, c]);
   return Math.min(r, c, N - 1 - r, N - 1 - c);
 }
 
-/** Sides used for a given player count, so players sit opposite where possible. */
-export function sidesFor(count: number): number[] {
+/** Sides used for a given player count, so players sit opposite / evenly spread where possible. */
+export function sidesFor(count: number, kind?: BoardKind): number[] {
+  if (kind === 'hex') {
+    if (count === 2) return [0, 3];
+    if (count === 3) return [0, 2, 4];
+    if (count === 4) return [0, 1, 3, 4];
+    if (count === 5) return [0, 1, 2, 3, 4];
+    return [0, 1, 2, 3, 4, 5];
+  }
   if (count === 2) return [0, 2];
   if (count === 3) return [0, 1, 2];
   return [0, 1, 2, 3];
