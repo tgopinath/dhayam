@@ -5,7 +5,7 @@
  */
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
-  GoogleAuthProvider, OAuthProvider, connectAuthEmulator, getAuth, linkWithPopup, onAuthStateChanged, signInAnonymously, signInWithPopup, signOut as fbSignOut, type Auth, type User,
+  GoogleAuthProvider, OAuthProvider, connectAuthEmulator, getAuth, linkWithCredential, linkWithPopup, onAuthStateChanged, signInAnonymously, signInWithCredential, signInWithPopup, signOut as fbSignOut, type Auth, type User,
 } from 'firebase/auth';
 import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
 
@@ -61,8 +61,44 @@ export async function guestSignIn(): Promise<User> {
   return (await signInAnonymously(fb().auth)).user;
 }
 
+/** The Android app's own Google sign-in (android-wrappers/shared/signin); missing on the web and in older apps. */
+const GOOGLE_CLIENT_ID = '649205795156-up7svm7qan80v0ddbi079205287oj6dc.apps.googleusercontent.com';
+const shell = (): any => ((window as any).Capacitor?.isNativePlatform?.() ? (window as any).Capacitor.Plugins?.BaniantreeSignIn : null);
+
+async function useGoogleToken(idToken: string): Promise<User> {
+  const { auth } = fb();
+  const cred = GoogleAuthProvider.credential(idToken);
+  if (auth.currentUser?.isAnonymous) {
+    try {
+      return (await linkWithCredential(auth.currentUser, cred)).user;
+    } catch (e: any) {
+      if (e?.code !== 'auth/credential-already-in-use') throw e;
+    }
+  }
+  return (await signInWithCredential(auth, cred)).user;
+}
+
+/**
+ * Android app, nobody signed in: sign in without being asked. No tap for someone who used Google here before (also
+ * after a reinstall); a new player sees Google's one-tap sheet once. Null when that isn't possible.
+ */
+export async function autoSignIn(): Promise<User | null> {
+  try {
+    if (!firebaseConfigured() || !shell()) return null;
+    const { idToken } = await shell().signIn({ clientId: GOOGLE_CLIENT_ID, auto: true });
+    return idToken && !fb().auth.currentUser ? await useGoogleToken(idToken) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function providerSignIn(kind: 'google' | 'apple'): Promise<User> {
   const { auth } = fb();
+  if (kind === 'google' && shell()) {
+    const { idToken } = await shell().signIn({ clientId: GOOGLE_CLIENT_ID });
+    if (!idToken) throw Object.assign(new Error('Sign-in was cancelled'), { code: 'auth/popup-closed-by-user' });
+    return useGoogleToken(idToken);
+  }
   const provider = kind === 'google' ? new GoogleAuthProvider() : new OAuthProvider('apple.com');
   if (provider instanceof OAuthProvider) provider.addScope('name');
   // A guest who signs in keeps their progress: link the provider to the anonymous account.
@@ -77,6 +113,7 @@ export async function providerSignIn(kind: 'google' | 'apple'): Promise<User> {
 }
 
 export async function signOutUser() {
+  await shell()?.signOut().catch(() => {});
   if (firebaseConfigured()) await fbSignOut(fb().auth);
 }
 

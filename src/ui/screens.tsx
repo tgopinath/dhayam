@@ -3,7 +3,7 @@ import { COLOR_NAMES, DEFAULT_RULES, GEOMETRY, hexPoint, maxPlayersFor, sidesFor
 import { BOT_AVATARS, BOT_LEVELS, BOT_NAMES } from '../ai/bot';
 import { levelForXp, type PublicUser, type RoomSettings, type RoomView, type TableSize } from '../net/protocol';
 import { api } from './api';
-import { call, firebaseConfigured, guestSignIn, providerSignIn, signOutUser } from './firebase';
+import { autoSignIn, call, firebaseConfigured, guestSignIn, providerSignIn, signOutUser } from './firebase';
 
 const PROVIDERS = ((import.meta.env.VITE_SIGNIN_PROVIDERS as string | undefined) ?? 'google').split(',').map((x) => x.trim()).filter((x): x is 'google' | 'apple' => x === 'google' || x === 'apple');
 
@@ -68,6 +68,18 @@ export function Welcome({ onDone, onOffline }: { onDone: (u: PublicUser) => void
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const online = firebaseConfigured();
+  useEffect(() => {
+    let open = true;
+    void autoSignIn().then(async (u) => {
+      if (!u) return;
+      // No name is sent for someone who already plays: the server would replace the one they chose.
+      let r = await call<{ user: PublicUser }>('profile', {});
+      const first = (u.displayName ?? '').split(' ')[0];
+      if (first && /^Guest\d{4}$/.test(r.user.username)) r = await call<{ user: PublicUser }>('profile', { name: first });
+      if (open) onDone(r.user); // also connects
+    }).catch((e) => open && setErr(e?.message ?? 'Sign-in failed'));
+    return () => { open = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const guest = async () => {
     unlockAudio();
     setBusy(true);
