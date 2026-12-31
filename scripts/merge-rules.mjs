@@ -60,3 +60,4 @@ mkdirSync(new URL('../firebase/', import.meta.url), { recursive: true });
 writeFileSync(new URL('../firebase/firestore.merged.rules', import.meta.url), merged);
 writeFileSync(new URL('../firebase/firestore.live-backup.rules', import.meta.url), live);
 console.log('Wrote firebase/firestore.merged.rules (live backup: firebase/firestore.live-backup.rules)');
+process.exit(0); // the Firebase MCP child can keep Node alive
