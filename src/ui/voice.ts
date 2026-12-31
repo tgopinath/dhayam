@@ -101,6 +101,8 @@ class Voice {
     const room = net.room;
     const me = net.user?.id;
     if (!room || !me || !this.active) return;
+    // Until the server lists us too, the rules refuse our signals; our own join brings another room update.
+    if (!room.voice.includes(me)) return;
     for (const id of room.voice) {
       if (id === me || this.peers.has(id)) continue;
       const p = this.peer(id);

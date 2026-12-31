@@ -3,6 +3,9 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 
 test.use({ launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] } });
 
+/** whose voice join takes long to reach the server */
+const slow = { name: '' };
+
 async function person(browser: Browser, name: string): Promise<Page> {
   const ctx = await browser.newContext({ permissions: ['microphone'] });
   await ctx.addInitScript(() => {
@@ -16,6 +19,11 @@ async function person(browser: Browser, name: string): Promise<Page> {
         (window as any).pcs.push(this);
       }
     };
+  });
+  await ctx.route('**/api/game', async (r) => {
+    const body = r.request().postDataJSON();
+    if (body?.action === 'voice' && body.on && slow.name === name) await new Promise((ok) => setTimeout(ok, 1500));
+    await r.continue();
   });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => console.log(`[${name}] pageerror`, e.message));
@@ -48,9 +56,19 @@ test('two players hear each other; mute, leave and rejoin work', async ({ browse
   await call(b, 'ready', { code, ready: true });
   await call(a, 'start', { code });
 
-  for (const p of [a, b]) await p.getByRole('button', { name: 'Join voice chat' }).click();
-  await connected(a, 1);
-  await connected(b, 1);
+  // On a real network one join lands later, so that person sees the other in the voice chat before being
+  // listed themselves. Either may be the one who has to call, so try both.
+  for (const name of ['Asha', 'Bala']) {
+    slow.name = name;
+    for (const p of name === 'Asha' ? [a, b] : [b, a]) await p.getByRole('button', { name: 'Join voice chat' }).click();
+    await connected(a, 1);
+    await connected(b, 1);
+    if (name === 'Asha') {
+      for (const p of [a, b]) await p.getByRole('button', { name: 'Leave voice' }).click();
+      await a.waitForTimeout(1500);
+    }
+  }
+  slow.name = '';
   await expect.poll(() => heard(a)).toBeGreaterThan(0);
   await expect.poll(() => heard(b)).toBeGreaterThan(0);
 
