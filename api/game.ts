@@ -16,11 +16,15 @@ import {
 } from '../server/logic.js';
 import { EngineError } from '../src/engine/index.js';
 
-export const COL = { users: 'dhayam_users', rooms: 'dhayam_rooms', games: 'dhayam_games', queue: 'dhayam_queue', invites: 'dhayam_invites' };
+export const COL = { users: 'dhayam_users', rooms: 'dhayam_rooms', games: 'dhayam_games', queue: 'dhayam_queue', invites: 'dhayam_invites', clubs: 'dhayam_clubs' };
 
 function app() {
   if (getApps().length) return getApps()[0];
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  // Local e2e/dev against the Firebase emulators: no key needed (firebase-admin reads *_EMULATOR_HOST).
+  if (!raw && process.env.FIRESTORE_EMULATOR_HOST && process.env.FIREBASE_AUTH_EMULATOR_HOST) {
+    return initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-dhayam' });
+  }
   if (!raw) throw new GameError('notConfigured', 'Server is missing FIREBASE_SERVICE_ACCOUNT', 500);
   const json = JSON.parse(raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'));
   return initializeApp({ credential: cert(json) });
@@ -56,6 +60,12 @@ class TxRepo implements Repo {
   setGame = (gameId: string, data: unknown) => this.writes.set(`${COL.games}/${gameId}`, { ref: this.d.collection(COL.games).doc(gameId), data, merge: true });
   addHistory = (uid: string, h: any) => this.write(this.d.collection(COL.users).doc(uid).collection('history').doc(h.gameId), h);
   addInvite = (inv: any) => this.write(this.d.collection(COL.invites).doc(), inv);
+  clubMembership = async (clubId: string, uid: string) => {
+    const m = await this.read<{ role: string }>(this.d.collection(COL.clubs).doc(clubId).collection('members').doc(uid));
+    if (!m) return null;
+    const c = await this.read<{ name: string }>(this.d.collection(COL.clubs).doc(clubId));
+    return c ? { clubName: c.name } : null;
+  };
   commit() {
     for (const { ref, data, merge } of this.writes.values()) {
       if (data === null) this.tx.delete(ref);
@@ -64,7 +74,7 @@ class TxRepo implements Repo {
   }
 }
 
-async function inTx<T>(uid: string, isAnonymous: boolean, fn: (ctx: Ctx) => Promise<T>): Promise<T> {
+export async function inTx<T>(uid: string, isAnonymous: boolean, fn: (ctx: Ctx) => Promise<T>): Promise<T> {
   const d = db();
   return d.runTransaction(async (tx) => {
     const repo = new TxRepo(tx, d);

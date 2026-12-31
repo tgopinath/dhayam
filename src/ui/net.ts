@@ -223,6 +223,7 @@ class Net {
     return {
       id: r.code, code: r.code, hostId: r.hostId, status: r.status, mode: r.mode, settings: r.settings, seats,
       gameSeats: r.game?.roomSeats ?? [], voice: r.voice ?? [], turnDeadline: this.local(r.turnDeadline ?? null), rematchVotes: r.rematch ?? [],
+      club: r.club ? { id: r.club, name: r.clubName ?? '' } : null,
     };
   }
 
@@ -260,7 +261,7 @@ class Net {
     if (!firebaseConfigured()) return this.emit({ t: 'error', code: 'config', message: 'Online play is not set up yet' });
     const code = this.roomCode ?? undefined;
     switch (m.t) {
-      case 'room.create': return void this.call('createRoom', { settings: m.settings, mode: m.mode, bots: m.bots, autoStart: m.autoStart });
+      case 'room.create': return void this.call('createRoom', { settings: m.settings, mode: m.mode, bots: m.bots, autoStart: m.autoStart, club: m.club });
       case 'room.join': return void this.call('join', { code: m.code });
       case 'room.leave': return void this.call('leave');
       case 'room.seat': return void this.call('seat', { code, seat: m.seat });

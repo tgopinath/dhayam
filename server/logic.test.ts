@@ -34,6 +34,11 @@ class MemRepo implements Repo {
   setGame = (g: string, d: unknown) => void this.games.set(g, { ...(this.games.get(g) ?? {}), ...(d as any) });
   addHistory = (uid: string, h: HistoryDoc) => void this.history.set(uid, [h, ...(this.history.get(uid) ?? [])]);
   addInvite = (i: any) => void this.invites.push(i);
+  clubs = new Map<string, { name: string; members: Set<string> }>();
+  clubMembership = async (clubId: string, uid: string) => {
+    const c = this.clubs.get(clubId);
+    return c && c.members.has(uid) ? { clubName: c.name } : null;
+  };
 }
 
 let clock = 1_700_000_000_000;
@@ -272,6 +277,47 @@ describe('Big table rooms (5–6 seats)', () => {
     expect(room.seats.filter((s) => s.kind === 'bot').length).toBe(5);
     expect(parseState(room)!.rules.board).toBe('hex');
     await expect(queueJoin(ctxFor(repo, 'ub'), 7, null)).rejects.toMatchObject({ code: 'size' });
+  });
+});
+
+describe('club tables', () => {
+  it('only club members start or join a club table; the finished game doc carries club, winner and playerIds', async () => {
+    const repo = new MemRepo();
+    repo.clubs.set('club12345', { name: 'Madurai Tigers', members: new Set(['ua', 'ub']) });
+    const a = await player(repo, 'ua', 'Kavin');
+    const b = await player(repo, 'ub', 'Mala');
+    await player(repo, 'uc', 'Outsider');
+    await expect(createRoom(ctxFor(repo, 'uc'), { club: 'club12345', settings: { maxPlayers: 3 } })).rejects.toMatchObject({ code: 'club' });
+    await expect(createRoom(ctxFor(repo, 'ua'), { club: 'bad/id', settings: { maxPlayers: 3 } })).rejects.toMatchObject({ code: 'club' });
+    const { code } = await createRoom(ctxFor(repo, 'ua'), { club: 'club12345', settings: { maxPlayers: 3, privacy: 'public', turnSeconds: 0, rules: { tokensPerPlayer: 2 } } });
+    const room = repo.rooms.get(code)!;
+    expect(room.club).toBe('club12345');
+    expect(room.clubName).toBe('Madurai Tigers');
+    expect(room.settings.privacy).toBe('private'); // club tables never show in public rooms
+    await expect(join(ctxFor(repo, 'uc'), code)).rejects.toMatchObject({ code: 'club' });
+    await join(ctxFor(repo, 'ub'), code);
+    await a.do('addBot', { seat: 2, level: 'easy' });
+    await b.do('ready', { ready: true });
+    await a.do('start');
+    const started = repo.games.get(repo.rooms.get(code)!.game!.id);
+    expect(started).toMatchObject({ club: 'club12345', playerIds: ['ua', 'ub'], status: 'playing' });
+    const done = await playOut(repo, code, ['ua', 'ub']);
+    const g = repo.games.get(done.result!.gameId);
+    expect(g.status).toBe('finished');
+    expect(g.club).toBe('club12345');
+    expect(g.playerIds.sort()).toEqual(['ua', 'ub']);
+    const winnerSeat = done.result!.ranking[0];
+    const st = parseState(done)!;
+    expect(g.winner).toBe(st.players[winnerSeat].kind === 'human' ? st.players[winnerSeat].id : null);
+    expect(typeof g.completedAt).toBe('number');
+  });
+
+  it('ordinary rooms have no club', async () => {
+    const repo = new MemRepo();
+    await player(repo, 'ua', 'Nila');
+    const { code } = await createRoom(ctxFor(repo, 'ua'), { mode: 'bots', settings: { maxPlayers: 2, turnSeconds: 0, rules: { tokensPerPlayer: 2 } }, bots: [{ seat: 1, level: 'beginner' }], autoStart: true });
+    expect(repo.rooms.get(code)!.club).toBeNull();
+    expect(repo.games.get(repo.rooms.get(code)!.game!.id).club).toBeNull();
   });
 });
 

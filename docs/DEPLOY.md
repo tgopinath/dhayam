@@ -29,16 +29,28 @@ In the Firebase console for the project you use:
 4. **Project settings → General → Your apps → Web app**: copy the `firebaseConfig` object.
 5. **Project settings → Service accounts → Generate new private key**: save the JSON as
    `firebase-service-account.json` in this folder (it is git-ignored — never commit it).
-6. Publish the security rules:
+6. Publish the security rules. The project `gopinath-apps` is shared with other apps, so never publish
+   `firestore.rules` on its own (that would wipe every other app's rules). It holds two marked blocks,
+   `THAAYAM CORE` and `THAAYAM CLUBS`; the deploy script fetches the live rules, swaps in only those two blocks
+   (adding them the first time), checks nothing else changed, and deploys the merged file:
 
    ```bash
-   npm run rules:deploy
+   node scripts/merge-rules.mjs                                        # writes firebase/firestore.merged.rules
+   RULES_FILE=$PWD/firebase/firestore.merged.rules npm run test:rules  # rules tests against the merged file
+   npm run rules:deploy                                                # merge again + firebase deploy (gopinath-apps)
    ```
 
-   ⚠️ This replaces the project's Firestore rules. If the project already serves another app, merge that
-   app's `match` blocks into `firestore.rules` first.
+No composite indexes are needed — every query uses single-field indexes (clubs too: `joinMode ==`,
+`week.key ==`, a `nameKey` range, `week ==` and `completedAt` order inside one club, reactions by `at`).
 
-No composite indexes are needed — every query uses single-field indexes.
+### Clubs: what has to go live
+
+Clubs need nothing new in Firebase beyond the rules: no Cloud Functions, no indexes, no new sign-in method.
+1. **Rules**: the merged `THAAYAM CORE` + `THAAYAM CLUBS` blocks (step 6).
+2. **Vercel**: redeploy the web app **and** `api/game.ts` together — the server now accepts `club` on
+   `createRoom`, admits only club members to club tables, keeps them private, and writes `club` and
+   `playerIds` on `dhayam_games`, which the clubs rules check when a result is recorded.
+Old app versions keep working; they just never see clubs.
 
 ## 2. Vercel environment variables
 

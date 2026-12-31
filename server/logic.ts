@@ -83,6 +83,9 @@ export interface RoomDoc {
   turnDeadline: number | null;
   createdAt: number;
   updatedAt: number;
+  /** club id when the table was started from a club (only club members may join), else null/absent */
+  club?: string | null;
+  clubName?: string | null;
 }
 
 export interface QueueDoc { entries: { uid: string; botFill: BotLevel | null; since: number }[] }
@@ -106,6 +109,8 @@ export interface Repo {
   setGame(gameId: string, data: unknown): void;
   addHistory(uid: string, h: HistoryDoc): void;
   addInvite(inv: InviteDoc): void;
+  /** Club membership (dhayam_clubs/{clubId}/members/{uid}); returns the club's name, or null if not a member. */
+  clubMembership(clubId: string, uid: string): Promise<{ clubName: string } | null>;
 }
 
 export class GameError extends Error {
@@ -291,17 +296,25 @@ async function newCode(ctx: Ctx): Promise<string> {
   throw new GameError('code', 'Could not create a room code', 500);
 }
 
-export async function createRoom(ctx: Ctx, body: { settings?: Partial<RoomSettings>; mode?: string; bots?: { seat: number; level: BotLevel }[]; autoStart?: boolean }) {
+export async function createRoom(ctx: Ctx, body: { settings?: Partial<RoomSettings>; mode?: string; bots?: { seat: number; level: BotLevel }[]; autoStart?: boolean; club?: unknown }) {
   const u = await me(ctx);
+  const clubId = body.club == null || body.club === '' ? null : String(body.club);
+  let clubName: string | null = null;
+  if (clubId !== null) {
+    if (!/^[A-Za-z0-9]{8,32}$/.test(clubId)) throw new GameError('club', 'Unknown club');
+    const m = await ctx.repo.clubMembership(clubId, u.uid);
+    if (!m) throw new GameError('club', 'Only club members can start a club table');
+    clubName = m.clubName;
+  }
   if (u.room) await leave(ctx);
   const settings = sanitizeSettings({ ...DEFAULT_ROOM_SETTINGS, ...(body.settings ?? {}) });
   const mode = body.mode === 'bots' ? 'bots' : 'friends';
-  if (mode === 'bots') settings.privacy = 'private';
+  if (mode === 'bots' || clubId) settings.privacy = 'private';
   const r: RoomDoc = {
     code: await newCode(ctx), hostId: u.uid, mode, status: 'lobby', settings,
     seats: Array.from({ length: settings.maxPlayers }, () => ({ kind: 'empty' }) as Seat),
     memberIds: [u.uid], banned: [], voice: [], rematch: [], seen: { [u.uid]: ctx.now }, game: null, result: null, chat: null,
-    nextAutoAt: null, turnDeadline: null, createdAt: ctx.now, updatedAt: ctx.now,
+    nextAutoAt: null, turnDeadline: null, createdAt: ctx.now, updatedAt: ctx.now, club: clubId, clubName,
   };
   r.seats[0] = humanOf(u, true);
   for (const b of body.bots ?? []) {
@@ -326,6 +339,7 @@ export async function join(ctx: Ctx, rawCode: unknown) {
   if (r.banned.includes(u.uid)) throw new GameError('banned', 'The host removed you from this room');
   if (humanSeat(r, u.uid) < 0) {
     if (r.status !== 'lobby') throw new GameError('started', 'That game has already started');
+    if (r.club && !(await ctx.repo.clubMembership(r.club, u.uid))) throw new GameError('club', 'This table is for club members');
     const free = r.seats.findIndex((s) => s.kind === 'empty');
     if (free < 0) throw new GameError('full', 'That room is full');
     if (u.room && u.room !== code) await leave(ctx);
@@ -444,6 +458,7 @@ export async function roomAction(ctx: Ctx, action: string, body: any) {
       if (r.status !== 'lobby') throw new GameError('started', 'Settings are locked once the game starts');
       const next = sanitizeSettings({ ...r.settings, ...body.settings, rules: { ...r.settings.rules, ...(body.settings?.rules ?? {}) } });
       if (r.seats.slice(next.maxPlayers).some((s) => s.kind !== 'empty')) throw new GameError('seats', 'Free the extra seats first');
+      if (r.club) next.privacy = 'private'; // club tables never appear in public rooms
       r.settings = next;
       r.seats = r.seats.slice(0, next.maxPlayers);
       while (r.seats.length < next.maxPlayers) r.seats.push({ kind: 'empty' });
@@ -546,7 +561,10 @@ export function startGame(ctx: Ctx, r: RoomDoc, rematch = false) {
   r.status = 'playing';
   r.result = null;
   r.rematch = [];
-  ctx.repo.setGame(id, { room: r.code, status: 'playing', rated, players: players.map((p) => ({ id: p.id, name: p.name, kind: p.kind })), createdAt: ctx.now });
+  ctx.repo.setGame(id, {
+    room: r.code, status: 'playing', rated, club: r.club ?? null, playerIds: players.filter((p) => p.kind === 'human').map((p) => p.id),
+    players: players.map((p) => ({ id: p.id, name: p.name, kind: p.kind })), createdAt: ctx.now,
+  });
   schedule(ctx, r, (1500 + state.saaBoo.length * 500) * Math.min(1, ctx.botDelayScale ?? 1));
 }
 
@@ -696,6 +714,8 @@ export async function finalize(ctx: Ctx, r: RoomDoc, abandoned: boolean) {
   ctx.repo.setGame(g.id, {
     room: r.code, status: abandoned ? 'abandoned' : 'finished', rated, winner: winnerSeat !== null ? uidOf(winnerSeat) ?? null : null,
     ranking, players: st.players.map((p) => ({ id: uidOf(p.seat) ?? p.id, name: p.name, kind: p.kind })), completedAt: ctx.now,
+    // for club results (checked by firestore.rules): the club, and every person who played a seat
+    club: r.club ?? null, playerIds: seats.map((s) => uidOf(s)!),
   });
   r.status = 'finished';
   r.result = summary;

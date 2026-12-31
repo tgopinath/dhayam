@@ -58,6 +58,8 @@ export interface RoomView {
   voice: string[]; // userIds currently in voice
   turnDeadline: number | null;
   rematchVotes: string[];
+  /** set when the table was started from a club */
+  club: { id: string; name: string } | null;
 }
 
 export interface ResultSummary {
@@ -78,7 +80,7 @@ export interface Stroke {
 
 export type ClientMsg =
   | { t: 'hello'; token: string }
-  | { t: 'room.create'; settings: Partial<RoomSettings>; mode?: 'friends' | 'bots'; bots?: { seat: number; level: BotLevel }[]; autoStart?: boolean }
+  | { t: 'room.create'; settings: Partial<RoomSettings>; mode?: 'friends' | 'bots'; bots?: { seat: number; level: BotLevel }[]; autoStart?: boolean; club?: string }
   | { t: 'room.join'; code: string }
   | { t: 'room.leave' }
   | { t: 'room.seat'; seat: number }

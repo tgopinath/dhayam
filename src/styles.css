@@ -588,3 +588,41 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 @media (min-width: 980px) {
   .players.many { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── clubs (hang-out rooms) ── */
+.lang-toggle { min-width: 56px; justify-content: center; }
+.clubs .btn, .club-lobby .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.club-row { text-align: left; }
+.club-row > svg { transform: rotate(180deg); color: var(--muted); flex: none; }
+.club-emblem { background: rgba(233, 165, 20, 0.16); }
+.club-name { overflow-wrap: anywhere; }
+.club-head { display: flex; justify-content: center; margin-top: -4px; }
+.name-ideas { display: flex; flex-wrap: wrap; gap: 8px; }
+.name-ideas .chip { min-height: 40px; }
+.emblem-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.online-strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.online-pill { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 64px; max-width: 76px; text-align: center; }
+.online-name { font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.react-emoji { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.react-emoji .emoji { width: auto; height: auto; aspect-ratio: 1; font-size: clamp(20px, 6vw, 30px); min-height: 40px; }
+.react-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; }
+.react-feed li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; background: rgba(255, 246, 227, 0.05); animation: pop 0.2s ease; }
+.react-feed li b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34%; }
+.react-feed li .muted { margin-left: auto; flex: none; }
+.react-big { font-size: 24px; line-height: 1; }
+.react-phrase { background: var(--cream); color: var(--wood); padding: 4px 10px; border-radius: 12px 12px 12px 4px; font-weight: 700; font-size: 14px; }
+.avatar.xs { width: 28px; height: 28px; font-size: 16px; }
+.tag.role-owner { background: var(--turmeric); color: #2b1306; }
+.tag.role-admin { background: var(--indigo); }
+.chip.danger { background: rgba(192, 57, 43, 0.22); color: #ffc2b8; }
+.member-row { flex-wrap: wrap; }
+.member-row .grow { min-width: 140px; }
+.history-row .grow b { overflow-wrap: anywhere; }
+@media (max-width: 380px) {
+  .tabs button { font-size: 11px; }
+  .react-emoji { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .club-lobby .seg button { padding: 0 8px; font-size: 13px; }
+}
+@media (min-width: 700px) {
+  .online-pill { min-width: 76px; }
+}

@@ -1,65 +1,347 @@
 rules_version = '2';
-// Dhayam (collections prefixed dhayam_ so the project can be shared with other games).
-//
-// Clients may READ game data; every write that matters (rooms, games, results, ratings, friends,
-// invites, queues) goes through the Vercel /api/game function, which uses firebase-admin and bypasses
-// these rules. The only client writes are:
-//   - your own presence heartbeat (lastSeen) and clearing your quick-match notice
-//   - drawings on the board and WebRTC voice signals, inside a room you are seated in
-// If this project also hosts other games, merge their rules blocks into this file before deploying.
+// Thaayam / Dhayam rules. Firebase project gopinath-apps is shared by several apps, so this file is made of
+// two self-contained blocks between "// ── NAME (begin)" and "// ── NAME (end)" markers. Never deploy this
+// file as-is to a shared project: `npm run rules:merge` fetches the LIVE rules, swaps in only these two
+// blocks and writes firebase/firestore.merged.rules for deploying (see docs/DEPLOY.md).
 service cloud.firestore {
-  match /databases/{db}/documents {
-    function signedIn() { return request.auth != null; }
-    function room(code) { return get(/databases/$(db)/documents/dhayam_rooms/$(code)).data; }
-    function member(code) { return signedIn() && request.auth.uid in room(code).memberIds; }
+  match /databases/{database}/documents {
+
+    // ── THAAYAM CORE (begin) — collections dhayam_users/rooms/games/invites, functions dh*.
+    // Clients may READ game data; every write that matters (rooms, games, results, ratings, friends,
+    // invites, queues) goes through the Vercel /api/game function, which uses firebase-admin and bypasses
+    // these rules. The only client writes are:
+    //   - your own presence heartbeat (lastSeen) and clearing your quick-match notice
+    //   - drawings on the board and WebRTC voice signals, inside a room you are seated in
+    function dhSignedIn() { return request.auth != null; }
+    function dhRoom(code) { return get(/databases/$(database)/documents/dhayam_rooms/$(code)).data; }
+    function dhMember(code) { return dhSignedIn() && request.auth.uid in dhRoom(code).memberIds; }
 
     match /dhayam_users/{uid} {
-      allow read: if signedIn();
-      allow update: if signedIn() && request.auth.uid == uid
+      allow read: if dhSignedIn();
+      allow update: if dhSignedIn() && request.auth.uid == uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen', 'matchRoom'])
         && (!('lastSeen' in request.resource.data) || request.resource.data.lastSeen is int)
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['matchRoom']) || request.resource.data.matchRoom == null);
 
-      match /friends/{other} { allow read: if signedIn() && request.auth.uid == uid; }
-      match /history/{gameId} { allow read: if signedIn() && request.auth.uid == uid; }
+      match /friends/{other} { allow read: if dhSignedIn() && request.auth.uid == uid; }
+      match /history/{gameId} { allow read: if dhSignedIn() && request.auth.uid == uid; }
     }
 
     // Rooms are readable only by the people seated in them (join goes through the API).
     match /dhayam_rooms/{code} {
-      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
+      allow read: if dhSignedIn() && request.auth.uid in resource.data.memberIds;
 
       // Fading board annotations
       match /strokes/{id} {
-        allow read: if member(code);
-        allow create, update: if member(code)
+        allow read: if dhMember(code);
+        allow create, update: if dhMember(code)
           && request.resource.data.from == request.auth.uid
           && request.resource.data.keys().hasOnly(['from', 'color', 'width', 'pts', 'done', 'at'])
           && request.resource.data.pts is list && request.resource.data.pts.size() <= 800
           && request.resource.data.color is string && request.resource.data.color.size() <= 7
           && request.resource.data.width is number && request.resource.data.at is int;
-        allow delete: if member(code) && resource.data.from == request.auth.uid;
+        allow delete: if dhMember(code) && resource.data.from == request.auth.uid;
       }
 
       // WebRTC offers/answers/ICE for voice chat, only between people in the room's voice list
       match /signals/{id} {
-        allow create: if member(code)
+        allow create: if dhMember(code)
           && request.resource.data.from == request.auth.uid
-          && request.auth.uid in room(code).voice
-          && request.resource.data.to in room(code).voice
+          && request.auth.uid in dhRoom(code).voice
+          && request.resource.data.to in dhRoom(code).voice
           && request.resource.data.keys().hasOnly(['from', 'to', 'data', 'at'])
           && request.resource.data.data is string && request.resource.data.data.size() <= 12000;
-        allow read, delete: if signedIn() && resource.data.to == request.auth.uid;
+        allow read, delete: if dhSignedIn() && resource.data.to == request.auth.uid;
       }
     }
 
     match /dhayam_invites/{id} {
-      allow read: if signedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
-      allow delete: if signedIn() && resource.data.to == request.auth.uid;
+      allow read: if dhSignedIn() && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+      allow delete: if dhSignedIn() && resource.data.to == request.auth.uid;
     }
 
+    // Written only by the server. Finished games carry club (or null), winner (uid or null) and playerIds
+    // (human uids), which the clubs block below uses to check club results.
     match /dhayam_games/{id} {
-      allow read: if signedIn();
-      match /moves/{seq} { allow read: if signedIn(); }
+      allow read: if dhSignedIn();
+      match /moves/{seq} { allow read: if dhSignedIn(); }
     }
+    // ── THAAYAM CORE (end)
+
+    // ── THAAYAM CLUBS (begin) — collections dhayam_club*, functions dc*.
+    // Clubs (hang-out rooms) are written by the app directly, so every limit lives here:
+    // • dhayam_clubs/{cid} is the public card (name, emblem, join mode, member count, this week's games);
+    //   everything under it (members, presence, reactions, tables, games, stats, invite code) is members-only.
+    // • Up to 50 members. memberCount moves by exactly 1 in the same batch as a member doc appears/disappears.
+    // • Roles owner/admin/member. Owner and admins approve, remove and ban; only the owner promotes/demotes
+    //   and only the owner can remove an admin. The owner cannot leave; they close the club when alone.
+    // • Join: open clubs by anyone, any club with its invite code, approval clubs after an admin approves.
+    // • Names: 3–24 letters (Latin or Tamil)/digits/single spaces, block list, unique (dhayam_club_names).
+    // • Presence is written only by its owner, stamped with the server time, at most every 10 s.
+    // • Reactions: fixed keys only (no free text); one every 3 s per member — the batch must bump the
+    //   member's lastReactAt to request.time and reacts by 1, and the reaction id is uid_reacts.
+    // • Club results: only a club member who played the game can record it, and every field must equal the
+    //   server-written dhayam_games doc (finished, club == cid, winner, players). Counters on the club and
+    //   stats docs move by exactly 1 in the same batch, once per game id.
+    // Anti-cheat limits (no Cloud Functions): the result itself is server-authoritative (api/game.ts writes
+    // dhayam_games; clients cannot), so a member can only choose WHETHER to record a finished club game, not
+    // what it says. A player who lost could skip recording, but any other player of that game can record it,
+    // and the app does so automatically. Club rooms only admit club members (checked by the server on
+    // create/join). Presence and reaction limits are per-member; someone with many accounts could still
+    // join a club many times, up to its 50-member cap, and admins can remove and ban them.
+    function dcAuthed() { return request.auth != null; }
+    function dcMe() { return request.auth.uid; }
+    function dcP(c, id) { return /databases/$(database)/documents/$(c)/$(id); }
+    function dcClubP(cid) { return /databases/$(database)/documents/dhayam_clubs/$(cid); }
+    function dcSubP(cid, sub, id) { return /databases/$(database)/documents/dhayam_clubs/$(cid)/$(sub)/$(id); }
+    function dcIsMember(cid) { return dcAuthed() && exists(dcSubP(cid, 'members', dcMe())); }
+    function dcMyRole(cid) { return get(dcSubP(cid, 'members', dcMe())).data.role; }
+    function dcIsAdmin(cid) { return dcIsMember(cid) && dcMyRole(cid) in ['owner', 'admin']; }
+    function dcChanged() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function dcWeek(ms) { return math.floor((ms + 259200000) / 604800000); }
+    function dcWeekIs(m, key, games) { return m is map && m.keys().hasOnly(['key', 'games']) && m.key == key && m.games == games; }
+    function dcLabel(s, max) { return s is string && s.size() >= 1 && s.size() <= max; }
+    function dcBlocked(n) {
+      return n.lower().replace(' ', '').matches('.*(fuck|shit|bitch|cunt|dick|pussy|whore|slut|nigg|rape|porn|sex|nazi|hitler|otha|punda|pundai|sunni|thevdiya|thevidiya|koothi|oombu|baadu|ஓத்த|புண்ட|சுன்னி|தேவடியா|கூதி|ஓம்பு|admin|official|moderator|thaayamteam|dhayamteam).*');
+    }
+    function dcNameOk(n) {
+      return n is string
+        && n.matches('^[A-Za-z0-9\\x{0B80}-\\x{0BFF}][A-Za-z0-9\\x{0B80}-\\x{0BFF} ]{1,22}[A-Za-z0-9\\x{0B80}-\\x{0BFF}]$')
+        && !n.matches('.*  .*') && !dcBlocked(n);
+    }
+    function dcEmblems() { return ['🦚', '🐅', '🐘', '🪷', '🪔', '🌾', '🥥', '🎲', '👑', '⭐', '🌺', '🐓']; }
+    function dcCreatingClub(cid) { return !exists(dcClubP(cid)) && getAfter(dcClubP(cid)).data.ownerId == dcMe(); }
+
+    function dcClubSettings(cid) {
+      return dcIsAdmin(cid) && dcChanged().hasOnly(['joinMode', 'emblem'])
+        && request.resource.data.joinMode in ['open', 'approval'] && request.resource.data.emblem in dcEmblems();
+    }
+    function dcClubJoin(cid) {
+      let n = request.resource.data;
+      return dcChanged().hasOnly(['memberCount', 'lastMember']) && n.lastMember is string
+        && n.memberCount == resource.data.memberCount + 1 && n.memberCount <= 50
+        && !exists(dcSubP(cid, 'members', n.lastMember)) && existsAfter(dcSubP(cid, 'members', n.lastMember));
+    }
+    function dcClubLeave(cid) {
+      let n = request.resource.data;
+      return dcChanged().hasOnly(['memberCount', 'lastMember']) && n.lastMember is string
+        && n.memberCount == resource.data.memberCount - 1 && n.memberCount >= 1
+        && exists(dcSubP(cid, 'members', n.lastMember)) && !existsAfter(dcSubP(cid, 'members', n.lastMember));
+    }
+    function dcClubRecord(cid) {
+      let n = request.resource.data;
+      let o = resource.data;
+      let gid = n.lastGame;
+      let w = getAfter(dcSubP(cid, 'games', gid)).data.week;
+      return dcIsMember(cid) && dcChanged().hasOnly(['games', 'week', 'lastGame']) && gid is string
+        && n.games == o.games + 1
+        && !exists(dcSubP(cid, 'games', gid)) && existsAfter(dcSubP(cid, 'games', gid))
+        && (w > o.week.key ? dcWeekIs(n.week, w, 1)
+          : (w == o.week.key ? dcWeekIs(n.week, w, o.week.games + 1) : n.week == o.week));
+    }
+    function dcRecordOk(cid, gid) {
+      let g = get(dcP('dhayam_games', gid)).data;
+      let n = request.resource.data;
+      let after = getAfter(dcClubP(cid)).data;
+      return g.get('club', null) == cid && g.status == 'finished' && dcMe() in g.playerIds
+        && n.keys().hasOnly(['gameId', 'winner', 'players', 'playerIds', 'completedAt', 'week', 'by', 'at'])
+        && n.keys().hasAll(['gameId', 'winner', 'players', 'playerIds', 'completedAt', 'week', 'by', 'at'])
+        && n.gameId == gid && n.winner == g.winner && n.players == g.players && n.playerIds == g.playerIds
+        && n.completedAt == g.completedAt && n.week == dcWeek(g.completedAt) && n.by == dcMe() && n.at == request.time
+        && after.lastGame == gid && after.games == get(dcClubP(cid)).data.games + 1
+        && (g.winner == null || getAfter(dcSubP(cid, 'stats', 'all')).data.last == gid);
+    }
+    function dcStatsOk(cid) {
+      let n = request.resource.data;
+      let gid = n.last;
+      let rec = getAfter(dcSubP(cid, 'games', gid)).data;
+      return dcChanged().hasOnly(['wins', 'last']) && gid is string
+        && !exists(dcSubP(cid, 'games', gid)) && rec.winner != null
+        && n.wins.diff(resource.data.wins).affectedKeys() == [rec.winner].toSet()
+        && n.wins[rec.winner] == resource.data.wins.get(rec.winner, 0) + 1;
+    }
+    function dcMemberShape(uid) {
+      let n = request.resource.data;
+      return n.keys().hasOnly(['uid', 'name', 'avatar', 'role', 'via', 'joinedAt'])
+        && n.keys().hasAll(['uid', 'name', 'avatar', 'role', 'via', 'joinedAt'])
+        && n.uid == uid && dcLabel(n.name, 24) && dcLabel(n.avatar, 8) && n.joinedAt == request.time;
+    }
+    function dcCountUp(cid, uid) {
+      return getAfter(dcClubP(cid)).data.memberCount == get(dcClubP(cid)).data.memberCount + 1
+        && getAfter(dcClubP(cid)).data.lastMember == uid;
+    }
+    function dcCountDown(cid, uid) {
+      return getAfter(dcClubP(cid)).data.memberCount == get(dcClubP(cid)).data.memberCount - 1
+        && getAfter(dcClubP(cid)).data.lastMember == uid;
+    }
+    function dcInviteShape(cid) {
+      let c = request.resource.data.code;
+      return request.resource.data.keys().hasOnly(['code']) && c is string && c.matches('^[A-HJKMNP-Z2-9]{6}$')
+        && getAfter(dcP('dhayam_club_codes', c)).data.clubId == cid;
+    }
+
+    match /dhayam_clubs/{cid} {
+      allow read: if dcAuthed();
+      allow create: if dcAuthed() && cid.matches('^[A-Za-z0-9]{8,32}$')
+        && request.resource.data.keys().hasOnly(['name', 'nameKey', 'emblem', 'joinMode', 'ownerId', 'memberCount', 'lastMember', 'games', 'week', 'lastGame', 'createdAt'])
+        && request.resource.data.keys().hasAll(['name', 'nameKey', 'emblem', 'joinMode', 'ownerId', 'memberCount', 'lastMember', 'games', 'week', 'lastGame', 'createdAt'])
+        && dcNameOk(request.resource.data.name)
+        && request.resource.data.nameKey == request.resource.data.name.lower()
+        && request.resource.data.emblem in dcEmblems()
+        && request.resource.data.joinMode in ['open', 'approval']
+        && request.resource.data.ownerId == dcMe()
+        && request.resource.data.memberCount == 1 && request.resource.data.lastMember == dcMe()
+        && request.resource.data.games == 0 && request.resource.data.lastGame == ''
+        && dcWeekIs(request.resource.data.week, dcWeek(request.time.toMillis()), 0)
+        && request.resource.data.createdAt == request.time
+        && getAfter(dcSubP(cid, 'members', dcMe())).data.role == 'owner'
+        && getAfter(dcP('dhayam_club_names', request.resource.data.nameKey)).data.clubId == cid
+        && getAfter(dcP('dhayam_club_owners', dcMe())).data.clubId == cid
+        && existsAfter(dcSubP(cid, 'stats', 'all'))
+        && existsAfter(dcSubP(cid, 'meta', 'invite'));
+      allow update: if dcAuthed() && (dcClubSettings(cid) || dcClubJoin(cid) || dcClubLeave(cid) || dcClubRecord(cid));
+      allow delete: if dcAuthed() && resource.data.ownerId == dcMe() && resource.data.memberCount == 1
+        && !existsAfter(dcSubP(cid, 'members', dcMe()))
+        && !existsAfter(dcP('dhayam_club_names', resource.data.nameKey))
+        && !existsAfter(dcP('dhayam_club_owners', dcMe()));
+
+      match /members/{uid} {
+        allow read: if dcIsMember(cid);
+        allow create: if dcAuthed() && dcMemberShape(uid) && (
+          (uid == dcMe() && request.resource.data.role == 'owner' && request.resource.data.via == 'owner' && dcCreatingClub(cid))
+          || (request.resource.data.role == 'member' && dcCountUp(cid, uid) && (
+            (uid == dcMe() && !exists(dcSubP(cid, 'bans', uid)) && request.resource.data.via == 'open'
+              && get(dcClubP(cid)).data.joinMode == 'open')
+            || (uid == dcMe() && !exists(dcSubP(cid, 'bans', uid)) && request.resource.data.via is string
+              && request.resource.data.via.matches('^[A-HJKMNP-Z2-9]{6}$')
+              && get(dcP('dhayam_club_codes', request.resource.data.via)).data.clubId == cid)
+            || (uid != dcMe() && dcIsAdmin(cid) && request.resource.data.via == 'approved'
+              && exists(dcSubP(cid, 'requests', uid)) && !existsAfter(dcSubP(cid, 'requests', uid))))));
+        allow update: if dcAuthed() && (
+          (uid == dcMe() && dcChanged().hasOnly(['lastReactAt', 'reacts'])
+            && request.resource.data.lastReactAt == request.time
+            && request.resource.data.reacts == resource.data.get('reacts', 0) + 1
+            && (resource.data.get('lastReactAt', null) == null || resource.data.lastReactAt + duration.value(3, 's') <= request.time))
+          || (uid == dcMe() && dcChanged().hasOnly(['name', 'avatar'])
+            && dcLabel(request.resource.data.name, 24) && dcLabel(request.resource.data.avatar, 8))
+          || (uid != dcMe() && get(dcClubP(cid)).data.ownerId == dcMe() && dcChanged().hasOnly(['role'])
+            && resource.data.role in ['admin', 'member'] && request.resource.data.role in ['admin', 'member']));
+        allow delete: if dcAuthed() && (
+          (uid == dcMe() && resource.data.role == 'owner' && !existsAfter(dcClubP(cid)))
+          || (resource.data.role != 'owner' && dcCountDown(cid, uid) && (uid == dcMe()
+            || (uid != dcMe() && dcIsAdmin(cid) && (dcMyRole(cid) == 'owner' || resource.data.role == 'member')))));
+      }
+
+      match /bans/{uid} {
+        allow get: if dcAuthed() && (uid == dcMe() || dcIsAdmin(cid));
+        allow list: if dcIsAdmin(cid);
+        allow create: if dcIsAdmin(cid) && uid != dcMe() && request.resource.data.keys().hasOnly(['by', 'at'])
+          && request.resource.data.by == dcMe() && request.resource.data.at == request.time;
+        allow delete: if dcIsAdmin(cid);
+      }
+
+      match /requests/{uid} {
+        allow get: if dcAuthed() && (uid == dcMe() || dcIsAdmin(cid));
+        allow list: if dcIsAdmin(cid);
+        allow create: if dcAuthed() && uid == dcMe() && !dcIsMember(cid) && !exists(dcSubP(cid, 'bans', uid))
+          && get(dcClubP(cid)).data.joinMode == 'approval'
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'avatar', 'at'])
+          && request.resource.data.uid == uid && request.resource.data.at == request.time
+          && dcLabel(request.resource.data.name, 24) && dcLabel(request.resource.data.avatar, 8);
+        allow delete: if dcAuthed() && (uid == dcMe() || dcIsAdmin(cid));
+      }
+
+      match /presence/{uid} {
+        allow read: if dcIsMember(cid);
+        allow create: if dcIsMember(cid) && uid == dcMe()
+          && request.resource.data.keys().hasOnly(['name', 'avatar', 'state', 'at'])
+          && request.resource.data.at == request.time && request.resource.data.state in ['lobby', 'playing']
+          && dcLabel(request.resource.data.name, 24) && dcLabel(request.resource.data.avatar, 8);
+        allow update: if dcIsMember(cid) && uid == dcMe()
+          && request.resource.data.keys().hasOnly(['name', 'avatar', 'state', 'at'])
+          && request.resource.data.at == request.time && request.resource.data.state in ['lobby', 'playing']
+          && dcLabel(request.resource.data.name, 24) && dcLabel(request.resource.data.avatar, 8)
+          && (resource.data.at + duration.value(10, 's') <= request.time || request.resource.data.state != resource.data.state);
+        allow delete: if dcAuthed() && (uid == dcMe() || dcIsAdmin(cid));
+      }
+
+      match /reactions/{rid} {
+        allow read: if dcIsMember(cid);
+        allow create: if dcIsMember(cid)
+          && request.resource.data.keys().hasOnly(['from', 'name', 'avatar', 'key', 'at'])
+          && request.resource.data.from == dcMe() && request.resource.data.at == request.time
+          && request.resource.data.key in ['e_wave', 'e_vanakkam', 'e_party', 'e_clap', 'e_fire', 'e_heart', 'e_dice', 'e_trophy',
+            'p_play', 'p_join', 'p_gg', 'p_thanks', 'p_brb', 'p_one', 'p_luck', 'p_night']
+          && dcLabel(request.resource.data.name, 24) && dcLabel(request.resource.data.avatar, 8)
+          && getAfter(dcSubP(cid, 'members', dcMe())).data.lastReactAt == request.time
+          && rid == dcMe() + '_' + string(getAfter(dcSubP(cid, 'members', dcMe())).data.reacts);
+        allow delete: if dcAuthed() && (resource.data.from == dcMe() || dcIsAdmin(cid));
+      }
+
+      match /tables/{code} {
+        allow read: if dcIsMember(cid);
+        allow create: if dcIsMember(cid) && code.matches('^[A-HJKMNP-Z2-9]{6}$')
+          && request.resource.data.keys().hasOnly(['code', 'hostId', 'hostName', 'size', 'status', 'at'])
+          && request.resource.data.code == code && request.resource.data.hostId == dcMe()
+          && request.resource.data.size in [2, 3, 4, 5, 6] && request.resource.data.status == 'open'
+          && request.resource.data.at == request.time && dcLabel(request.resource.data.hostName, 24);
+        allow update: if dcIsMember(cid) && resource.data.hostId == dcMe() && dcChanged().hasOnly(['status'])
+          && request.resource.data.status in ['open', 'playing'];
+        allow delete: if dcIsMember(cid) && (resource.data.hostId == dcMe() || dcIsAdmin(cid)
+          || request.time > resource.data.at + duration.value(3, 'h'));
+      }
+
+      match /games/{gid} {
+        allow read: if dcIsMember(cid);
+        allow create: if dcIsMember(cid) && dcRecordOk(cid, gid);
+      }
+
+      match /stats/{sid} {
+        allow read: if dcIsMember(cid);
+        allow create: if sid == 'all' && dcAuthed() && dcCreatingClub(cid) && request.resource.data.keys().hasOnly(['wins', 'last'])
+          && request.resource.data.wins == {} && request.resource.data.last == '';
+        allow update: if sid == 'all' && dcIsMember(cid) && dcStatsOk(cid);
+      }
+
+      match /meta/{mid} {
+        allow read: if mid == 'invite' && dcIsMember(cid);
+        allow create: if mid == 'invite' && dcAuthed() && dcCreatingClub(cid) && dcInviteShape(cid);
+        allow update: if mid == 'invite' && dcIsAdmin(cid) && dcInviteShape(cid);
+      }
+    }
+
+    match /dhayam_club_codes/{code} {
+      allow get: if dcAuthed();
+      allow create: if dcAuthed() && request.resource.data.keys().hasOnly(['clubId'])
+        && (dcCreatingClub(request.resource.data.clubId) || dcIsAdmin(request.resource.data.clubId))
+        && getAfter(dcSubP(request.resource.data.clubId, 'meta', 'invite')).data.code == code;
+      allow delete: if dcAuthed() && dcIsAdmin(resource.data.clubId)
+        && (!existsAfter(dcClubP(resource.data.clubId)) || getAfter(dcSubP(resource.data.clubId, 'meta', 'invite')).data.code != code);
+    }
+
+    match /dhayam_club_names/{key} {
+      allow get: if dcAuthed();
+      allow create: if dcAuthed() && request.resource.data.keys().hasOnly(['clubId'])
+        && dcCreatingClub(request.resource.data.clubId)
+        && getAfter(dcClubP(request.resource.data.clubId)).data.nameKey == key;
+      allow delete: if dcAuthed() && get(dcClubP(resource.data.clubId)).data.ownerId == dcMe()
+        && !existsAfter(dcClubP(resource.data.clubId));
+    }
+
+    match /dhayam_club_owners/{uid} {
+      allow get: if dcAuthed() && uid == dcMe();
+      allow create: if dcAuthed() && uid == dcMe() && request.resource.data.keys().hasOnly(['clubId'])
+        && dcCreatingClub(request.resource.data.clubId);
+      allow delete: if dcAuthed() && uid == dcMe() && !existsAfter(dcClubP(resource.data.clubId));
+    }
+
+    // Each person's own list of club ids, so "My clubs" needs no collection-group index. Only a pointer
+    // list: membership itself is always the members/{uid} doc.
+    match /dhayam_club_users/{uid} {
+      allow read, delete: if dcAuthed() && uid == dcMe();
+      allow create, update: if dcAuthed() && uid == dcMe() && request.resource.data.keys().hasOnly(['clubs'])
+        && request.resource.data.clubs is list && request.resource.data.clubs.size() <= 10;
+    }
+    // ── THAAYAM CLUBS (end)
   }
 }

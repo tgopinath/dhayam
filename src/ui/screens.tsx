@@ -498,7 +498,7 @@ export function Lobby({ room, me }: { room: RoomView; me: PublicUser }) {
       <AppBar title="Lobby" onBack={() => net.send({ t: 'room.leave' })} right={isHost ? <button className="chip" onClick={() => net.send({ t: 'room.close' })}>Close room</button> : null} />
       <div className="scroll">
         <div className="code-card">
-          <span className="muted small">{room.settings.privacy === 'public' ? '🌐 Public room' : '🔒 Private room'} · code</span>
+          <span className="muted small">{room.club ? `🏠 Club table · ${room.club.name}` : room.settings.privacy === 'public' ? '🌐 Public room' : '🔒 Private room'} · code</span>
           <div className="room-code" aria-label={`Room code ${room.code.split('').join(' ')}`}>{room.code}</div>
           <div className="row">
             <button className="chip big" onClick={() => { void navigator.clipboard?.writeText(room.code); setCopied(true); setTimeout(() => setCopied(false), 1500); }}><Icon name="copy" size={16} /> {copied ? 'Copied' : 'Copy'}</button>
@@ -536,7 +536,7 @@ export function Lobby({ room, me }: { room: RoomView; me: PublicUser }) {
         {isHost && (
           <div className="card">
             <div className="setting"><span>Seats<span className="muted tiny block">5 or 6 use the Big table</span></span><Seg value={room.settings.maxPlayers} onChange={(v) => net.send({ t: 'room.settings', settings: { maxPlayers: v } })} options={SEAT_OPTIONS} /></div>
-            <div className="setting"><span>Privacy</span><Seg value={room.settings.privacy} onChange={(v) => net.send({ t: 'room.settings', settings: { privacy: v } })} options={[{ label: 'Private', value: 'private' as const }, { label: 'Public', value: 'public' as const }]} /></div>
+            {!room.club && <div className="setting"><span>Privacy</span><Seg value={room.settings.privacy} onChange={(v) => net.send({ t: 'room.settings', settings: { privacy: v } })} options={[{ label: 'Private', value: 'private' as const }, { label: 'Public', value: 'public' as const }]} /></div>}
             <div className="setting"><span>Turn timer</span><Seg value={room.settings.turnSeconds} onChange={(v) => net.send({ t: 'room.settings', settings: { turnSeconds: v } as Partial<RoomSettings> })} options={[{ label: 'Off', value: 0 }, { label: '20s', value: 20 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }]} /></div>
           </div>
         )}

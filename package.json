@@ -10,10 +10,13 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "rules:deploy": "node scripts/deploy-rules.mjs",
+    "rules:deploy": "node scripts/merge-rules.mjs && firebase deploy --only firestore:rules --project gopinath-apps --config firebase.deploy.json",
     "cap:sync": "npm run build && npx cap sync",
     "android": "npm run cap:sync && npx cap open android",
-    "ios": "npm run cap:sync && npx cap open ios"
+    "ios": "npm run cap:sync && npx cap open ios",
+    "test:rules": "sh -c 'if [ -d \"$HOME/.local/jdk-21/Contents/Home\" ]; then export JAVA_HOME=\"$HOME/.local/jdk-21/Contents/Home\" PATH=\"$HOME/.local/jdk-21/Contents/Home/bin:$PATH\"; fi; firebase emulators:exec --only firestore --project demo-dhayam \"vitest run --config vitest.rules.config.ts\"'",
+    "test:e2e": "sh -c 'if [ -d \"$HOME/.local/jdk-21/Contents/Home\" ]; then export JAVA_HOME=\"$HOME/.local/jdk-21/Contents/Home\" PATH=\"$HOME/.local/jdk-21/Contents/Home/bin:$PATH\"; fi; firebase emulators:exec --only firestore,auth --project demo-dhayam \"playwright test\"'",
+    "rules:merge": "node scripts/merge-rules.mjs"
   },
   "dependencies": {
     "firebase": "^11.1.0",
@@ -26,11 +29,14 @@
     "@capacitor/cli": "6.2.0",
     "@capacitor/core": "6.2.0",
     "@capacitor/ios": "6.2.0",
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "22.10.1",
     "@types/react": "18.3.12",
     "@types/react-dom": "18.3.1",
     "@vercel/node": "^5.0.0",
     "@vitejs/plugin-react": "4.3.4",
+    "firebase-tools": "^15.40.0",
     "typescript": "5.6.3",
     "vite": "5.4.11",
     "vitest": "2.1.8"

@@ -5,9 +5,9 @@
  */
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
-  GoogleAuthProvider, OAuthProvider, getAuth, linkWithPopup, onAuthStateChanged, signInAnonymously, signInWithPopup, signOut as fbSignOut, type Auth, type User,
+  GoogleAuthProvider, OAuthProvider, connectAuthEmulator, getAuth, linkWithPopup, onAuthStateChanged, signInAnonymously, signInWithPopup, signOut as fbSignOut, type Auth, type User,
 } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
+import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
 
 function config(): Record<string, string> | null {
   const raw = import.meta.env.VITE_FIREBASE_CONFIG as string | undefined;
@@ -32,6 +32,13 @@ export function fb() {
     app = initializeApp(c);
     auth = getAuth(app);
     db = getFirestore(app);
+    // Local development / e2e only: VITE_FIREBASE_EMULATORS="host:authPort:firestorePort"
+    const emu = import.meta.env.VITE_FIREBASE_EMULATORS as string | undefined;
+    if (emu) {
+      const [host, authPort, fsPort] = emu.split(':');
+      connectAuthEmulator(auth, `http://${host}:${authPort}`, { disableWarnings: true });
+      connectFirestoreEmulator(db, host, Number(fsPort));
+    }
   }
   return { app: app!, auth: auth!, db: db! };
 }
