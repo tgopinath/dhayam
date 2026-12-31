@@ -530,8 +530,12 @@ export const Board = memo(function Board(p: Props) {
         {targets.map((m) => {
           const side = state.players[selTok!.seat].side;
           const pt = centerOf(m.to === FINISH_STEP ? CENTER : cellOf(side, m.to, state.rules.board));
+          // Two numbers can lead to the same square (a 1 and a 5 both enter): show them side by side.
+          const same = targets.filter((x) => x.to === m.to);
+          const dx = (same.indexOf(m) - (same.length - 1) / 2) * 74 * tk;
+          const ts = same.length > 1 ? tk * 0.85 : tk;
           return (
-            <g key={`${m.value}-${m.to}`} className="target" onClick={() => p.onMove({ ...m, tokenId: selTok!.id })} transform={`translate(${pt.x} ${pt.y}) scale(${tk})`} style={{ cursor: 'pointer' }}>
+            <g key={`${m.value}-${m.to}`} className="target" onClick={() => p.onMove({ ...m, tokenId: selTok!.id })} transform={`translate(${pt.x + dx} ${pt.y}) scale(${ts})`} style={{ cursor: 'pointer' }}>
               <circle r={42} fill="none" stroke={m.capture.length ? '#c0392b' : '#fff8e6'} strokeWidth={2} opacity={0.5} className="target-ring" />
               <circle r={36} fill={m.capture.length ? 'rgba(192,57,43,.35)' : 'rgba(255,248,230,.45)'} stroke={m.capture.length ? '#c0392b' : '#fff8e6'} strokeWidth={3} className="pulse" />
               <text y={9} textAnchor="middle" className="target-label">{m.value}</text>

@@ -152,7 +152,7 @@ export function targetStep(state: GameState, token: TokenState, value: number): 
   if (token.step < 0) return rules.entryValues.includes(value) ? 0 : null;
   let t = token.step + value;
   const outer = geometry(rules.board).outerLen;
-  if (rules.captureBeforeInner && !player.hasCaptured && token.step < outer && t >= outer) {
+  if (!player.hasCaptured && token.step < outer && t >= outer) {
     if (rules.innerGate === 'block') return null;
     t = t % outer;
   }

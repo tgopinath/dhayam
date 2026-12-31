@@ -199,8 +199,8 @@ function EnterArt() {
       {[1, 2, 3].map((i) => <Token key={i} x={RED_YARD.x + (i - 1) * 30} y={RED_YARD.y} color={RED} r={10} />)}
       <Walker color={RED} dur={2.4} d={`M ${RED_YARD.x - 30} ${RED_YARD.y} L ${home.x} ${home.y} L ${home.x} ${home.y}`} keyTimes="0;0.45;1" keyPoints="0;1;1" />
       <g transform={`translate(${home.x + 46} ${home.y - 30})`}>
-        <rect x={-22} y={-18} width={44} height={36} rx={10} fill="#f6c343" />
-        <text y={8} textAnchor="middle" className="tut-big">1</text>
+        <rect x={-34} y={-18} width={68} height={36} rx={10} fill="#f6c343" />
+        <text y={8} textAnchor="middle" className="tut-big">1 / 5</text>
       </g>
     </MiniBoard>
   );
@@ -331,11 +331,11 @@ const STEPS: { title: string; art: () => JSX.Element; body: ReactNode[] | ((k: B
     ],
   },
   {
-    title: '1 is “Thayam”',
+    title: 'Enter with a 1 or a 5',
     art: EnterArt,
     body: [
-      'Only a throw of 1 — thayam — brings a token out of your yard onto your home square.',
-      'Until you throw a 1, nothing can move. Keep throwing!',
+      'A throw of 1 — thayam — or 5 brings a token out of your yard onto your home square.',
+      'Until you throw a 1 or a 5, nothing can move. Keep throwing!',
     ],
   },
   {
@@ -353,7 +353,7 @@ const STEPS: { title: string; art: () => JSX.Element; body: ReactNode[] | ((k: B
       'Go anticlockwise round the outside of the whole cross. When you are back beside your home, turn up the middle lane of your own arm into the centre.',
       'The lane in your colour is yours alone — nobody else walks it. The full trip is 49 steps, the same as on the 7×7 board.',
     ] : [
-      'Go anticlockwise round the outer ring. Just before your home, turn inside and spiral round the inner rings — clockwise, then anticlockwise — into the centre.',
+      'Go anticlockwise round the outer ring. Just before your home, go inside through the crossed ✕ square and spiral clockwise round the inner rings into the centre.',
       'Your route touches every one of the 49 squares exactly once.',
     ],
   },
@@ -378,8 +378,8 @@ const STEPS: { title: string; art: () => JSX.Element; body: ReactNode[] | ((k: B
   {
     title: 'Open the gate, finish exactly',
     art: GateArt,
-    body: [
-      'You must cut at least one opponent before any token may go inside. Until then your tokens keep circling the outer track.',
+    body: (k) => [
+      `You must cut at least one opponent before any token may go inside${k === 'plus' ? '' : ', and the only way in is through the crossed ✕ square'}. Until then your tokens keep circling the outer track.`,
       'To reach the centre you need the exact number. First to bring every token home wins!',
     ],
   },

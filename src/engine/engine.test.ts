@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CENTER, FINISH_STEP, PATHS, applyAction, cellOf, createGame, isLegal, isSafe, key, legalMoves, randomFaces,
-  saaBooThree, seededRandom, stateHash, throwDistribution, throwValue, DEFAULT_RULES, type GameState, type PlayerInit,
+  CENTER, FINISH_STEP, GEOMETRY, OUTER_LEN, PATHS, applyAction, cellOf, createGame, isLegal, isSafe, key, legalMoves, randomFaces,
+  saaBooThree, seededRandom, stateHash, targetStep, throwDistribution, throwValue, DEFAULT_RULES, type GameState, type PlayerInit,
 } from './index';
 import { chooseMove } from '../ai/bot';
 
@@ -24,8 +24,24 @@ describe('board', () => {
     expect(PATHS.map((p) => p[0])).toEqual([[6, 3], [3, 6], [0, 3], [3, 0]]);
     for (const path of PATHS) for (let i = 1; i < path.length; i++) {
       const d = Math.abs(path[i][0] - path[i - 1][0]) + Math.abs(path[i][1] - path[i - 1][1]);
-      // every step is to an orthogonal neighbour, except the final diagonal hop into the centre
-      expect(d).toBe(i === FINISH_STEP ? 2 : 1);
+      // every step is to an orthogonal neighbour, except the diagonal step in through the crossed corner
+      expect(d).toBe(i === OUTER_LEN ? 2 : 1);
+    }
+  });
+  it('follows the agreed route: anticlockwise outside, in through the ✕, clockwise inside, up into the centre', () => {
+    expect(PATHS[0].slice(22)).toEqual([
+      [6, 1], [6, 2],
+      [5, 1], [4, 1], [3, 1], [2, 1], [1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [2, 5], [3, 5], [4, 5], [5, 5], [5, 4], [5, 3], [5, 2],
+      [4, 2], [3, 2], [2, 2], [2, 3], [2, 4], [3, 4], [4, 4], [4, 3],
+      [3, 3],
+    ]);
+  });
+  it('the way in from the outer ring is a crossed square, on the 7×7 and the Big table', () => {
+    expect(PATHS.map((p) => p[OUTER_LEN])).toEqual([[5, 1], [5, 5], [1, 5], [1, 1]]);
+    for (const kind of ['square', 'hex'] as const) {
+      const g = GEOMETRY[kind];
+      const crossed = new Set(g.safe.slice(g.sides).map(key));
+      for (const p of g.paths) expect(crossed.has(key(p[g.outerLen]))).toBe(true);
     }
   });
   it('default safe squares are the homes and crossed second-ring corners', () => {
@@ -70,6 +86,15 @@ describe('turns and entry', () => {
     s = applyAction(s, { type: 'move', tokenId: enter.tokenId, value: 3 }).state;
     expect(s.tokens.find((t) => t.id === enter.tokenId)!.step).toBe(3);
     expect(s.turn.seat).toBe(1);
+  });
+  it('a 5 also brings a token onto the home square and keeps its extra throw; other values do not', () => {
+    let s = applyAction(game(), { type: 'throw', faces: F[5] }).state;
+    expect(s.turn.phase).toBe('throw');
+    s = applyAction(s, { type: 'throw', faces: F[3] }).state;
+    expect(legalMoves(s).filter((m) => m.enter).map((m) => [m.value, m.to])).toEqual([[5, 0]]);
+    s = applyAction(s, { type: 'move', tokenId: '0-0', value: 5 }).state;
+    expect(s.tokens.find((t) => t.id === '0-0')!.step).toBe(0);
+    for (const v of [2, 3, 4, 6, 12]) expect(targetStep(game(), game().tokens[0], v)).toBeNull();
   });
   it('rejects out-of-phase and illegal actions, and seq increments', () => {
     const s0 = game();
@@ -122,6 +147,16 @@ describe('inner gate and finishing', () => {
     s.tokens[0].step = 22;
     const t = applyAction(s, { type: 'throw', faces: F[4] }).state;
     expect(isLegal(t, '0-0', 4)!.to).toBe(2);
+  });
+  it('no board or old setting lets an uncut player inside, whatever the throw', () => {
+    for (const board of ['square', 'plus', 'hex'] as const) {
+      const outer = GEOMETRY[board].outerLen;
+      const s = game(2, { board, captureBeforeInner: false });
+      for (let from = 0; from < outer; from++) for (const v of [1, 2, 3, 4, 5, 6, 12]) {
+        s.tokens[0].step = from;
+        expect(targetStep(s, s.tokens[0], v)!).toBeLessThan(outer);
+      }
+    }
   });
   it('after cutting it goes inside; block variant stops at gate', () => {
     const s = game();

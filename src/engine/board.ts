@@ -6,10 +6,11 @@
  *
  * Route for side 0 (others are the same route rotated 90° anticlockwise per side):
  *   steps 0–23  outer ring, anticlockwise, starting on home (6,3) and ending at (6,2), one behind home
- *   steps 24–39 second ring, clockwise, entered from (6,2) → (5,2)
- *   steps 40–47 third ring, anticlockwise, entered from (5,3) → (4,3)
+ *   steps 24–39 second ring, clockwise, entered through its crossed corner: (6,2) → (5,1), a diagonal
+ *               step along the ✕. The crossed square is the only way in from the outer ring.
+ *   steps 40–47 third ring, clockwise too, entered from (5,2) → (4,2) and ending at (4,3), just below the centre
  *   step 48     centre (3,3) — home/goal ("pazham")
- * The route visits all 49 squares exactly once, spiralling in with alternating direction.
+ * The route visits all 49 squares exactly once: anticlockwise outside, clockwise inside.
  */
 
 export const N = 7;
@@ -35,8 +36,8 @@ function ring(k: number, start: Cell, dir: 'cw' | 'ccw'): Cell[] {
 
 const BASE_PATH: Cell[] = [
   ...ring(0, [6, 3], 'ccw'),
-  ...ring(1, [5, 2], 'cw'),
-  ...ring(2, [4, 3], 'ccw'),
+  ...ring(1, [5, 1], 'cw'),
+  ...ring(2, [4, 2], 'cw'),
   CENTER,
 ];
 
@@ -99,15 +100,15 @@ const PLUS_PATHS: Cell[][] = [0, 1, 2, 3].map((side) => PLUS_BASE.map((cell) => 
  *
  * Traditional Thaayam boards are square (5×5, 7×7, 9×9) or the four-armed cross, with one home per
  * side, so they seat four. For 5–6 players we keep the 7×7 board's idea — a home at the middle of
- * every side and a spiral route that turns inward ring by ring with alternating direction — and draw
+ * every side and a spiral route, anticlockwise outside and clockwise inside — and draw
  * it on a hexagon of hexagonal cells, radius 4 (61 cells, 9 across). Six sides → six homes.
  *
  * Cells are stored as [r + 4, q + 4] in axial hex coordinates (pointy-top cells, flat top/bottom edge).
  * Side 0's home is the middle of the bottom edge; sides 1–5 follow anticlockwise on screen.
  *   steps 0–23  outer ring (24 cells — the same as the 7×7 outer ring), anticlockwise, home first,
  *               ending one behind home
- *   steps 24–41 second ring (18), clockwise
- *   steps 42–53 third ring (12), anticlockwise
+ *   steps 24–41 second ring (18), clockwise, entered through its crossed corner
+ *   steps 42–53 third ring (12), clockwise
  *   steps 54–59 fourth ring (6), clockwise
  *   step 60     centre — the goal
  * Every route visits all 61 cells once; each side's route is the same route turned 60°, so all seats
@@ -151,17 +152,17 @@ const hexAdjacent = (a: Cell, b: Cell) => hexDistance(a, b) === 1;
 
 function hexBasePath(): Cell[] {
   const path: Cell[] = [];
-  let dir: 'ccw' | 'cw' = 'ccw';
   for (let k = HEX_R; k >= 1; k--) {
     const ring = hexRing(k); // anticlockwise from the bottom
-    const ordered = dir === 'ccw' ? ring : [ring[0], ...ring.slice(1).reverse()];
+    const ordered = k === HEX_R ? ring : [ring[0], ...ring.slice(1).reverse()];
     let start = 0;
     if (path.length) {
       const last = path[path.length - 1];
-      start = ordered.findIndex((c) => hexAdjacent(c, last));
+      // Two cells touch the last one; step onto the one further along, which is the ring's corner
+      // (on the second ring that is the crossed square).
+      start = ordered.findIndex((c, i) => hexAdjacent(c, last) && !hexAdjacent(ordered[(i + 1) % ordered.length], last));
     }
     path.push(...ordered.slice(start), ...ordered.slice(0, start));
-    dir = dir === 'ccw' ? 'cw' : 'ccw';
   }
   path.push(HEX_CENTER);
   return path;

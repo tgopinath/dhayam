@@ -133,7 +133,7 @@ describe('rooms on Firestore logic', () => {
   it('bots act only when due; a vs-bots room is rated against bot ratings', async () => {
     const repo = new MemRepo();
     await player(repo, 'ua', 'Fathima');
-    const { code } = await createRoom(ctxFor(repo, 'ua'), { mode: 'bots', settings: { maxPlayers: 2, turnSeconds: 0, rules: { tokensPerPlayer: 2, captureBeforeInner: false } }, bots: [{ seat: 1, level: 'expert' }], autoStart: true });
+    const { code } = await createRoom(ctxFor(repo, 'ua'), { mode: 'bots', settings: { maxPlayers: 2, turnSeconds: 0, rules: { tokensPerPlayer: 2 } }, bots: [{ seat: 1, level: 'expert' }], autoStart: true });
     const r0 = repo.rooms.get(code)!;
     expect(r0.status).toBe('playing');
     // a tick before nextAutoAt changes nothing

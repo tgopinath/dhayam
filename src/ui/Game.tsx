@@ -235,7 +235,7 @@ export function Game({ controller, mode, onExit, onRematch, onDiscard, onFinishe
       {v.error && <div className="banner bad">{v.error}</div>}
       {v.active && (
         <div className="voice-bar">
-          <span className="dot live" /> Voice on · {v.peers.size} connected
+          <span className="dot live" /> Voice on · {v.connected} connected
           <button className="chip" onClick={() => voice.toggleMute()}>{v.muted ? 'Unmute' : 'Mute'}</button>
         </div>
       )}
@@ -256,7 +256,7 @@ export function Game({ controller, mode, onExit, onRematch, onDiscard, onFinishe
               <div className="pmeta">
                 <span className="pname">{p.name}{mySeats.includes(p.seat) && humansHere === 1 && p.name !== 'You' ? ' (you)' : ''}</span>
                 <span className="pstats">
-                  🏠{homeCount(p.seat)} · ♟{onBoard(p.seat)} {state.rules.captureBeforeInner && <span title={p.hasCaptured ? 'Has cut — may go inside' : 'Must cut before going inside'}>{p.hasCaptured ? '⚔️' : '🔒'}</span>}
+                  🏠{homeCount(p.seat)} · ♟{onBoard(p.seat)} <span title={p.hasCaptured ? 'Has cut — may go inside' : 'Must cut before going inside'}>{p.hasCaptured ? '⚔️' : '🔒'}</span>
                   {p.kind === 'bot' && <span className="tag">{p.botLevel}</span>}
                   {away && <span className="tag warn">{su?.kind === 'human' && su.autoplay ? 'auto' : 'reconnecting'}</span>}
                 </span>

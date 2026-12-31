@@ -40,15 +40,15 @@ setting**. Each decision is listed below.
 | Players | 2–4; with 2 players they sit opposite (5–6 only on the Big table, see below) | PO | room seats |
 | Tokens | 4 each | PO, BP, CW (DW mentions 6/8/12 in long formats) | `tokensPerPlayer` 2 / 4 / 6 |
 | Throw | Two 4-sided dayakattai with faces 0,1,2,3; value = sum; two blanks = 12 → values 1–6 and 12 | PO, DW | `doubleBlankValue` |
-| Entry | Only a **1 ("thayam")** brings a token onto its home square | PO, DW | `entryValues` |
+| Entry | A **1 ("thayam")** or a **5** brings a token onto its home square | 1: PO, DW; 5: house rule | `entryValues` |
 | Extra throws | 1, 5, 6 and 12 earn another throw; values accumulate and are then spent one by one on any tokens | PO, DW | `bonusValues` |
 | Unusable throws | If no pending value can be used, the turn passes | DW, CW | — |
-| Route | Outer ring anticlockwise → 2nd ring clockwise → 3rd ring anticlockwise → centre (spiral with alternating direction, every square once, 49 steps) | PO/CW (anticlockwise outside, clockwise inside); DW says clockwise | edit `board.ts` |
-| Turn-in point | From the square **one behind your home** into the 2nd ring | PO | — |
+| Route | Outer ring anticlockwise → 2nd ring clockwise → 3rd ring clockwise → centre from the square on your own side (every square once, 49 steps) | PO/CW (anticlockwise outside, clockwise inside), confirmed by the owner's drawing; DW says clockwise | edit `board.ts` |
+| Turn-in point | From the square **one behind your home**, through the **crossed corner** of the 2nd ring (7×7: a diagonal step along the ✕). There is no other way in | PO (where), house rule (crossed square) | — |
 | Capture ("cut") | Land exactly on an opponent on a non-safe square → it returns to its yard | PO, DW, CW | — |
 | Safe squares | The four homes + the four crossed corners of the 2nd ring (8 total, matching PO's count of 8) | PO ("8 safe places"), BP ("corners crossed in the next layer") | `safeSquares` |
 | Sharing squares | Any tokens may share a safe square; your own tokens may not share a plain square | PO | `allowOwnStacking` |
-| Inner gate | A player must cut at least once before any token may enter the inner rings | PO, CW | `captureBeforeInner` |
+| Inner gate | A player must cut at least once before any token may enter the inner rings | PO, CW | — (always on) |
 | Before cutting | Tokens that reach the gate keep circling the outer ring | CW | `innerGate`: circle / block |
 | Extra throw for a cut | Off | only CW grants it | `captureBonusThrow` |
 | Finish | Exact throw needed to reach the centre | BP, CW, DW | `exactFinish` |
@@ -61,8 +61,7 @@ setting**. Each decision is listed below.
 1. **Safe-square positions.** PO says there are 8 but lists only the homes; BP mentions crossed corners of
    the second ring. We combined them. Some boards also cross the outer corners.
 2. **Direction.** DW says clockwise; PO and CW say anticlockwise outside and clockwise inside. We use PO/CW.
-3. **Third ring direction.** No source states it. We alternate (anticlockwise), which makes the route a
-   clean spiral that visits every square once.
+3. **Third ring direction.** Settled: clockwise, like the second ring, from the owner's drawing (2026-12-31).
 4. **Saa Boo Three tie-break with two players left.** SBT's text is unclear; we let the palm go first.
 5. **Pairs/"twins".** BP and CW describe doubled tokens that move at half speed or block. These vary a lot
    and are **not implemented**; with `allowOwnStacking` on, own tokens simply share a square.
@@ -84,12 +83,12 @@ For 5 or 6 players the app offers the **Big table**, labelled in the app as our 
 | Board | 49 squares, 4 sides | 61 hexagonal squares (hexagon of radius 4), 6 sides |
 | Homes | middle of each side | middle of each side |
 | Outer ring | 24 squares, homes 6 apart | 24 squares, homes 4 apart |
-| Route | outer ring anticlockwise → inner rings alternating direction → centre (49 steps) | the same spiral: outer 24 anticlockwise, 18 clockwise, 12 anticlockwise, 6 clockwise, centre (61 steps) |
-| Turn-in | from the square one behind home | from the square one behind home |
+| Route | outer ring anticlockwise → inner rings clockwise → centre (49 steps) | the same spiral: outer 24 anticlockwise, then 18, 12 and 6 clockwise, centre (61 steps) |
+| Turn-in | from the square one behind home, through the crossed corner | the same |
 | Safe squares | 4 homes + 4 corners of the 2nd ring | 6 homes + 6 corners of the 2nd ring |
 | Seats | 2 opposite, 3, 4 | 2 opposite, 3 on alternate sides, 4, 5, 6 |
 
-Every other rule (throws, entry on a 1, extra throws, cutting, the cut-before-going-inside gate, exact
+Every other rule (throws, entry on a 1 or 5, extra throws, cutting, the cut-before-going-inside gate, exact
 finish, Saa Boo Three, house-rule switches) is unchanged. Each side's route is the same route turned 60°,
 so every seat is equally far from the centre. With 5 players one home is left empty. Because the route
 is 61 steps, a Big table game is longer than a 7×7 game.

@@ -197,7 +197,7 @@ export function sanitizeSettings(s: any): RoomSettings {
   const rules: any = {};
   const r = s?.rules ?? {};
   if ([2, 4, 6].includes(r.tokensPerPlayer)) rules.tokensPerPlayer = r.tokensPerPlayer;
-  for (const k of ['captureBeforeInner', 'captureBonusThrow', 'allowOwnStacking'] as const) if (typeof r[k] === 'boolean') rules[k] = r[k];
+  for (const k of ['captureBonusThrow', 'allowOwnStacking'] as const) if (typeof r[k] === 'boolean') rules[k] = r[k];
   if (['circle', 'block'].includes(r.innerGate)) rules.innerGate = r.innerGate;
   if (['first', 'all'].includes(r.playUntil)) rules.playUntil = r.playUntil;
   if (['saaBooThree', 'seat'].includes(r.turnOrder)) rules.turnOrder = r.turnOrder;

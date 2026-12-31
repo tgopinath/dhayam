@@ -17,15 +17,16 @@ export interface RulesConfig {
   board: BoardKind;
   /** Tokens (kaai) per player. Traditional: 4 (some families play 6). */
   tokensPerPlayer: number;
-  /** Throw value that brings a token from the yard onto the home square ("thayam" = 1). */
+  /** Throw values that bring a token from the yard onto the home square: 1 ("thayam") or 5. */
   entryValues: number[];
   /** Throw values that earn another throw before moving. Traditional dayakattai: 1, 5, 6, 12. */
   bonusValues: number[];
   /** Value of a throw when both dayakattai show their blank (0) face. Traditional: 12. */
   doubleBlankValue: number;
-  /** A player must capture ("cut") at least one opponent before any token may leave the outer ring. */
-  captureBeforeInner: boolean;
-  /** What a token does at the inner-ring entrance before its player has cut: keep circling or stop. */
+  /**
+   * What a token does at the inner-ring entrance before its player has cut: keep circling or stop.
+   * Cutting at least one opponent before going inside is always required — it is not a setting.
+   */
   innerGate: InnerGate;
   /** Extra throw after cutting an opponent. Only some regional sources give this — off by default. */
   captureBonusThrow: boolean;
@@ -51,10 +52,9 @@ export const SAFE_DEFAULT: [number, number][] = [
 export const DEFAULT_RULES: RulesConfig = {
   board: 'square',
   tokensPerPlayer: 4,
-  entryValues: [1],
+  entryValues: [1, 5],
   bonusValues: [1, 5, 6, 12],
   doubleBlankValue: 12,
-  captureBeforeInner: true,
   innerGate: 'circle',
   captureBonusThrow: false,
   allowOwnStacking: false,
@@ -69,7 +69,6 @@ export const DEFAULT_RULES: RulesConfig = {
 export const RULE_VARIANTS: { key: keyof RulesConfig; label: string; help: string; values: { label: string; value: unknown }[] }[] = [
   { key: 'board', label: 'Board', help: 'The 7×7 square spiral, or the plus-shaped cross board.', values: [{ label: '7×7 square', value: 'square' }, { label: 'Plus (cross)', value: 'plus' }, { label: 'Big table (6 homes)', value: 'hex' }] },
   { key: 'tokensPerPlayer', label: 'Tokens per player', help: '4 is standard; 6 is a longer family game.', values: [{ label: '2 (quick)', value: 2 }, { label: '4', value: 4 }, { label: '6', value: 6 }] },
-  { key: 'captureBeforeInner', label: 'Cut before going inside', help: 'You must cut an opponent before any token may enter the inner rings.', values: [{ label: 'On', value: true }, { label: 'Off', value: false }] },
   { key: 'innerGate', label: 'Uncut tokens at the gate', help: 'Before you cut, a token either keeps circling the outer ring or stops at the gate.', values: [{ label: 'Keep circling', value: 'circle' }, { label: 'Stop', value: 'block' }] },
   { key: 'captureBonusThrow', label: 'Extra throw after a cut', help: 'Some regions give another throw for cutting.', values: [{ label: 'Off', value: false }, { label: 'On', value: true }] },
   { key: 'allowOwnStacking', label: 'Stack own tokens anywhere', help: 'Off: own tokens share only safe squares.', values: [{ label: 'Off', value: false }, { label: 'On', value: true }] },

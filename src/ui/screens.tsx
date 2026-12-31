@@ -980,7 +980,7 @@ export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutori
         <p>You throw two four-sided brass sticks. Each shows 0, 1, 2 or 3 marks; add them up. Two blanks count as <b>12</b>.</p>
         <div className="dist">{dist.map((d) => <div key={d.value}><i style={{ height: `${d.p * 300}px` }} /><b>{d.value}</b><small>{Math.round(d.p * 100)}%</small></div>)}</div>
         <ul>
-          <li><b>1 is “Thayam”.</b> Only a 1 brings a token out of the yard.</li>
+          <li><b>1 is “Thayam”.</b> A 1 or a 5 brings a token out of the yard onto your home square.</li>
           <li><b>1, 5, 6 and 12 earn another throw.</b> Keep throwing; then use each number on any token.</li>
           <li>If none of your numbers can be used, your turn passes.</li>
         </ul>
@@ -991,10 +991,10 @@ export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutori
           ))}
         </div>
         <p>{board === 'hex'
-          ? 'Go anticlockwise round the outer ring (24 squares, as on the 7×7). Just before your home, turn inside: clockwise round the second ring, anticlockwise round the third, clockwise round the fourth, then into the centre. Numbers show the route from the bottom home:'
+          ? 'Go anticlockwise round the outer ring (24 squares, as on the 7×7). Just before your home, go inside through the crossed (✕) corner square: clockwise round the second, third and fourth rings, then into the centre. Numbers show the route from the bottom home:'
           : plus
           ? 'Go anticlockwise round the outside of the whole cross. When you are back beside your home, turn up the middle lane of your own arm and into the centre. Numbers show the route from the bottom home:'
-          : 'Go anticlockwise round the outer ring, then clockwise round the second ring, then anticlockwise round the third, and finally into the centre. Numbers show the route from the bottom home:'}</p>
+          : 'Go anticlockwise round the outer ring. Just before your home, go inside through the crossed (✕) square, then clockwise round the second ring and clockwise round the third, and finally up into the centre. Numbers show the route from the bottom home:'}</p>
         {board === 'hex' ? <HexRouteMini /> : <div className={`route-mini ${plus ? 'plus' : ''}`}>
           {Array.from({ length: g.size * g.size }, (_, i) => {
             const r = Math.floor(i / g.size), c = i % g.size;
@@ -1013,6 +1013,7 @@ export function HowToPlay({ onBack, onTutorial }: { onBack: () => void; onTutori
           <li>Squares marked ✕ are <b>safe</b>: nobody can be cut there, and tokens may share them. On the 7×7 board they are the four homes and the four corners of the second ring; on the plus board, the four homes and the square eight steps along from each home; on the Big table, the six homes and the six corners of the second ring.</li>
           <li>Outside safe squares, two of your own tokens can't share a square.</li>
           <li><b>You must cut at least once before any token may go inside.</b> Until then your tokens keep circling the outer track (🔒 on your card turns into ⚔️ after your first cut).</li>
+          <li><b>On the 7×7 and the Big table, the only way in from the outer ring is through the crossed (✕) corner square nearest your home.</b> A big enough throw may carry a token past it.</li>
           <li>You need the exact number to reach the centre.</li>
         </ul>
         <h3>Saa Boo Three</h3>

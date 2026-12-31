@@ -100,7 +100,7 @@ export function evaluate(state: GameState, seat: number, w: Weights): number {
         else if (reach && p.seat === seat) v -= w.danger * hitChance(state, t, reach) * tv;
       }
     }
-    if (state.rules.captureBeforeInner && p.hasCaptured) v += w.gate;
+    if (p.hasCaptured) v += w.gate;
     if (p.finishedRank !== null) v += 1000 / p.finishedRank;
     return v;
   });

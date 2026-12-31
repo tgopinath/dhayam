@@ -4,7 +4,14 @@
  */
 import { net } from './net';
 
-type Peer = { pc: RTCPeerConnection; audio: HTMLAudioElement; level: number };
+type Peer = {
+  pc: RTCPeerConnection;
+  audio: HTMLAudioElement;
+  /** ICE candidates that arrived before the offer/answer they belong to */
+  ice: RTCIceCandidateInit[];
+  /** signals are handled one at a time, in arrival order */
+  queue: Promise<void>;
+};
 
 class Voice {
   active = false;
@@ -44,12 +51,13 @@ class Voice {
     } catch {
       /* keep default STUN */
     }
+    this.stream.getAudioTracks().forEach((t) => (t.enabled = !this.muted)); // still muted from last time
     this.active = true;
     this.actx = new AudioContext();
     this.watch('me', this.stream);
     this.off = net.on((m) => {
       if (m.t === 'room') this.sync();
-      if (m.t === 'rtc') void this.signal(m.from, m.data as any);
+      if (m.t === 'rtc') this.signal(m.from, m.data as any);
       if (m.t === 'room.left') this.leave();
     });
     net.send({ t: 'voice.join' });
@@ -83,6 +91,11 @@ class Voice {
     this.emit();
   }
 
+  /** People whose audio is actually flowing. */
+  get connected() {
+    return [...this.peers.values()].filter((p) => p.pc.connectionState === 'connected').length;
+  }
+
   /** Connect to every other voice member; the lower user id makes the offer (avoids glare). */
   private sync() {
     const room = net.room;
@@ -112,10 +125,14 @@ class Voice {
       this.watch(id, e.streams[0]);
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'failed') this.drop(id);
+      if (this.peers.get(id)?.pc !== pc) return; // already replaced
+      if (pc.connectionState === 'failed') {
+        this.drop(id);
+        setTimeout(() => this.sync(), 1500); // try again while both are still in the voice chat
+      }
       this.emit();
     };
-    const p = { pc, audio, level: 0 };
+    const p: Peer = { pc, audio, ice: [], queue: Promise.resolve() };
     this.peers.set(id, p);
     return p;
   }
@@ -123,6 +140,7 @@ class Voice {
   private drop(id: string) {
     const p = this.peers.get(id);
     p?.pc.close();
+    if (p) p.audio.srcObject = null;
     this.peers.delete(id);
     this.analysers.delete(id);
     this.levels.delete(id);
@@ -134,20 +152,28 @@ class Voice {
     net.send({ t: 'rtc', to: id, data: { sdp: p.pc.localDescription } });
   }
 
-  private async signal(from: string, data: { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit }) {
+  private signal(from: string, data: { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit }) {
     if (!this.active) return;
+    // A fresh offer on a connection that already had one means the other side started over.
+    if (data.sdp?.type === 'offer' && this.peers.get(from)?.pc.remoteDescription) this.drop(from);
     const p = this.peer(from);
-    try {
-      if (data.sdp) {
-        await p.pc.setRemoteDescription(data.sdp);
-        if (data.sdp.type === 'offer') {
-          const answer = await p.pc.createAnswer();
-          await p.pc.setLocalDescription(answer);
-          net.send({ t: 'rtc', to: from, data: { sdp: p.pc.localDescription } });
-        }
-      } else if (data.ice) await p.pc.addIceCandidate(data.ice);
-    } catch (e) {
-      console.warn('voice signal', e);
+    p.queue = p.queue.then(() => this.handle(from, p, data)).catch((e) => console.warn('voice signal', e));
+  }
+
+  private async handle(from: string, p: Peer, data: { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit }) {
+    if (p.pc.signalingState === 'closed') return;
+    if (data.sdp) {
+      await p.pc.setRemoteDescription(data.sdp);
+      if (data.sdp.type === 'offer') {
+        const answer = await p.pc.createAnswer();
+        await p.pc.setLocalDescription(answer);
+        net.send({ t: 'rtc', to: from, data: { sdp: p.pc.localDescription } });
+      }
+      for (const c of p.ice.splice(0)) await p.pc.addIceCandidate(c);
+    } else if (data.ice) {
+      // Signals are separate documents, so a candidate can overtake its offer: keep it until then.
+      if (p.pc.remoteDescription) await p.pc.addIceCandidate(data.ice);
+      else p.ice.push(data.ice);
     }
   }
 
